@@ -21,4 +21,11 @@ class UrlValidatorTest {
         assertThrows(IllegalArgumentException.class, () -> UrlValidator.validate("https://user@example.com/"));
         assertThrows(IllegalArgumentException.class, () -> UrlValidator.validate("https:///missing-host"));
     }
+
+    @Test
+    void rejectsUnicodeUrlThatExpandsPastStorageLimitWhenNormalized() {
+        String originalUrl = "https://example.com/" + "é".repeat(400);
+
+        assertThrows(IllegalArgumentException.class, () -> UrlValidator.validate(originalUrl));
+    }
 }

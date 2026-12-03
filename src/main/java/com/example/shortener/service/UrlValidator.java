@@ -1,5 +1,7 @@
 package com.example.shortener.service;
 
+import com.example.shortener.domain.ShortLink;
+
 import java.net.URI;
 
 public final class UrlValidator {
@@ -21,6 +23,11 @@ public final class UrlValidator {
                 || uri.getUserInfo() != null) {
             throw new IllegalArgumentException("originalUrl must be a valid absolute HTTP or HTTPS URL");
         }
-        return uri.toASCIIString();
+        String normalizedUrl = uri.toASCIIString();
+        if (normalizedUrl.length() > ShortLink.ORIGINAL_URL_MAX_LENGTH) {
+            throw new IllegalArgumentException(
+                    "originalUrl must not exceed " + ShortLink.ORIGINAL_URL_MAX_LENGTH + " characters when normalized");
+        }
+        return normalizedUrl;
     }
 }

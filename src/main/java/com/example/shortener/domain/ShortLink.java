@@ -11,11 +11,13 @@ import java.time.Instant;
 @Entity
 @Table(name = "short_links")
 public class ShortLink {
+    public static final int ORIGINAL_URL_MAX_LENGTH = 2048;
+
     @Id
     @Column(length = 32, nullable = false, updatable = false)
     private String alias;
 
-    @Column(name = "original_url", length = 2048, nullable = false)
+    @Column(name = "original_url", length = ORIGINAL_URL_MAX_LENGTH, nullable = false)
     private String originalUrl;
 
     @Column(name = "created_at", nullable = false, updatable = false)

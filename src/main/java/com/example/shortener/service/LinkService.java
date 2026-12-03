@@ -7,6 +7,7 @@ import com.example.shortener.repository.LinkClickRepository;
 import com.example.shortener.repository.ShortLinkRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,6 +28,7 @@ import java.util.regex.Pattern;
 
 @Service
 public class LinkService {
+    private static final String ALIAS_PRIMARY_KEY_CONSTRAINT = "short_links_pkey";
     private static final Logger log = LoggerFactory.getLogger(LinkService.class);
     private static final Pattern ALIAS_PATTERN = Pattern.compile("[A-Za-z0-9_-]{3,32}");
     private static final String CACHE_PREFIX = "short-link:";
@@ -73,7 +75,10 @@ public class LinkService {
         try {
             return toResponse(links.saveAndFlush(link));
         } catch (DataIntegrityViolationException exception) {
-            throw new LinkConflictException("The requested alias is already in use");
+            if (isAliasPrimaryKeyViolation(exception)) {
+                throw new LinkConflictException("The requested alias is already in use");
+            }
+            throw exception;
         }
     }
 
@@ -204,6 +209,18 @@ public class LinkService {
             }
         }
         throw new IllegalStateException("Could not allocate a unique short-link alias");
+    }
+
+    private boolean isAliasPrimaryKeyViolation(DataIntegrityViolationException exception) {
+        Throwable cause = exception;
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation
+                    && ALIAS_PRIMARY_KEY_CONSTRAINT.equals(violation.getConstraintName())) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     private record CachedLink(String originalUrl, Instant expiresAt) {
