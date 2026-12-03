@@ -23,8 +23,6 @@
   <a href="#operations-and-documentation">Operations</a>
 </p>
 
-> **Personal project:** this repository contains an individual project and its local development stack. It is not a public hosted service and does not imply public support, community maintenance, production service levels, or benchmarked performance.
-
 ## Overview
 
 | Question | Answer |
