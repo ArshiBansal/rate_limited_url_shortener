@@ -46,13 +46,15 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private final long windowMillis;
     private final boolean failOpen;
     private final String algorithm;
+    private final TrustedProxyClientIpResolver clientIpResolver;
 
     public RateLimitInterceptor(
             StringRedisTemplate redis,
             @Value("${app.rate-limit.max-requests:100}") int limit,
             @Value("${app.rate-limit.window-seconds:60}") long windowSeconds,
             @Value("${app.rate-limit.algorithm:fixed-window}") String algorithm,
-            @Value("${app.rate-limit.fail-open:true}") boolean failOpen) {
+            @Value("${app.rate-limit.fail-open:true}") boolean failOpen,
+            @Value("${app.rate-limit.trusted-proxies:}") String trustedProxies) {
         if (limit < 1 || windowSeconds < 1) {
             throw new IllegalArgumentException("Rate-limit count and window must be positive");
         }
@@ -64,11 +66,12 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         this.windowMillis = Math.multiplyExact(windowSeconds, 1000);
         this.algorithm = algorithm;
         this.failOpen = failOpen;
+        this.clientIpResolver = new TrustedProxyClientIpResolver(trustedProxies);
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
-        String principal = request.getRemoteAddr() == null ? "unknown" : request.getRemoteAddr();
+        String principal = clientIpResolver.resolve(request);
         String key = "rate-limit:" + principal;
         try {
             List<?> result = execute(key);

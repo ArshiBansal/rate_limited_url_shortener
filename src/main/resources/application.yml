@@ -6,8 +6,8 @@ spring:
     name: rate-limited-url-shortener
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/shortener}
-    username: ${DATABASE_USERNAME:shortener}
-    password: ${DATABASE_PASSWORD:shortener}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
   jpa:
     open-in-view: false
     hibernate:
@@ -47,10 +47,14 @@ logging:
       console: logstash
 
 app:
-  api-key: ${API_KEY:dev-api-key-change-me}
+  api-key: ${API_KEY:}
   public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}
+  analytics:
+    retention-days: ${ANALYTICS_RETENTION_DAYS:90}
+    retention-cron: ${ANALYTICS_RETENTION_CRON:0 15 3 * * *}
   rate-limit:
     algorithm: ${RATE_LIMIT_ALGORITHM:fixed-window}
     max-requests: ${RATE_LIMIT_MAX_REQUESTS:100}
     window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
     fail-open: ${RATE_LIMIT_FAIL_OPEN:true}
+    trusted-proxies: ${RATE_LIMIT_TRUSTED_PROXIES:}

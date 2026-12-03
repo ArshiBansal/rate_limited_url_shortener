@@ -14,7 +14,7 @@ import java.security.MessageDigest;
 public class ApiKeyInterceptor implements HandlerInterceptor {
     private final byte[] expectedKey;
 
-    public ApiKeyInterceptor(@Value("${app.api-key:dev-api-key-change-me}") String expectedKey) {
+    public ApiKeyInterceptor(@Value("${app.api-key}") String expectedKey) {
         if (expectedKey == null || expectedKey.isBlank()) {
             throw new IllegalArgumentException("API_KEY must not be blank");
         }

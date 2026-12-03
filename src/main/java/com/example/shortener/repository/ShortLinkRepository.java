@@ -14,6 +14,15 @@ import java.time.Instant;
 public interface ShortLinkRepository extends JpaRepository<ShortLink, String> {
     Page<ShortLink> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
+    @Query(value = """
+            select exists (
+                select 1 from short_links
+                where alias = :alias and active = true
+                  and (expires_at is null or expires_at > :now)
+            )
+            """, nativeQuery = true)
+    boolean existsActiveAndUnexpired(@Param("alias") String alias, @Param("now") Instant now);
+
     @Modifying
     @Transactional
     @Query("""

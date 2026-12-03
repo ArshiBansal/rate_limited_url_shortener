@@ -101,7 +101,16 @@ public class LinkService {
 
     @Transactional
     public String resolveAndRecordClick(String alias) {
-        CachedLink cached = getCached(alias).orElseGet(() -> loadAndCache(alias));
+        Optional<CachedLink> cachedLink = getCached(alias);
+        CachedLink cached;
+        if (cachedLink.isPresent()) {
+            if (!links.existsActiveAndUnexpired(alias, Instant.now())) {
+                throw new LinkNotFoundException(alias);
+            }
+            cached = cachedLink.get();
+        } else {
+            cached = loadAndCache(alias);
+        }
         Instant now = Instant.now();
         clicks.recordClick(alias, now);
         links.recordClick(alias, now);
