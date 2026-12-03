@@ -14,6 +14,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -56,7 +57,7 @@ class LinkServiceCacheTest {
         when(redis.opsForValue()).thenReturn(values);
         when(values.get("short-link:" + alias))
                 .thenReturn("{\"originalUrl\":\"https://example.com/destination\",\"expiresAt\":null}");
-        when(links.existsActiveAndUnexpired(alias, any(Instant.class))).thenReturn(false);
+        when(links.existsActiveAndUnexpired(eq(alias), any(Instant.class))).thenReturn(false);
 
         LinkService service = new LinkService(links, clicks, redis, new ObjectMapper(), "http://localhost:8080");
 
