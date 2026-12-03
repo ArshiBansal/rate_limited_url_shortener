@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 48" role="img" aria-labelledby="title description">
+  <title id="title">URL Shortener technology stack</title>
+  <desc id="description">Java 21, Spring Boot, PostgreSQL, Redis, Docker Compose, Prometheus, and Grafana.</desc>
+  <g font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="650" text-anchor="middle">
+    <rect x="2" y="4" width="104" height="38" rx="10" fill="#42658a"/>
+    <text x="54" y="28" fill="#ffffff">Java 21</text>
+
+    <rect x="116" y="4" width="132" height="38" rx="10" fill="#39745b"/>
+    <text x="182" y="28" fill="#ffffff">Spring Boot</text>
+
+    <rect x="258" y="4" width="126" height="38" rx="10" fill="#365f91"/>
+    <text x="321" y="28" fill="#ffffff">PostgreSQL</text>
+
+    <rect x="394" y="4" width="82" height="38" rx="10" fill="#625486"/>
+    <text x="435" y="28" fill="#ffffff">Redis</text>
+
+    <rect x="486" y="4" width="160" height="38" rx="10" fill="#476a78"/>
+    <text x="566" y="28" fill="#ffffff">Docker Compose</text>
+
+    <rect x="656" y="4" width="262" height="38" rx="10" fill="#34495e"/>
+    <text x="787" y="28" fill="#ffffff">Prometheus + Grafana</text>
+  </g>
+</svg>

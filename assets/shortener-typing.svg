@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 132" role="img" aria-labelledby="title description">
+  <title id="title">Rate-limited URL shortener</title>
+  <desc id="description">A typewriter-style banner reading Short links. Reliable redirects. Java, Spring Boot, PostgreSQL, and Redis.</desc>
+  <style>
+    @keyframes type-line {
+      from { width: 0; }
+      to { width: 500px; }
+    }
+    @keyframes move-caret {
+      from { transform: translateX(0); }
+      to { transform: translateX(500px); }
+    }
+    @keyframes blink-caret {
+      0%, 48% { opacity: 1; }
+      49%, 100% { opacity: 0; }
+    }
+    .type-area { animation: type-line 2.4s steps(32, end) 0.35s both; }
+    .caret-position { animation: move-caret 2.4s steps(32, end) 0.35s both; }
+    .caret { animation: blink-caret 0.9s steps(1, end) 2.75s infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .type-area, .caret-position, .caret { animation: none; }
+    }
+  </style>
+  <rect width="980" height="132" rx="14" fill="#172b4d"/>
+  <path d="M0 14a14 14 0 0 1 14-14h952a14 14 0 0 1 14 14v28H0z" fill="#243b5a"/>
+  <circle cx="24" cy="21" r="6" fill="#8a4c4c"/>
+  <circle cx="46" cy="21" r="6" fill="#42658a"/>
+  <circle cx="68" cy="21" r="6" fill="#39745b"/>
+  <text x="92" y="26" fill="#b9c9dc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13">rate-limited-url-shortener</text>
+  <defs>
+    <clipPath id="typed">
+      <rect x="42" y="60" width="500" height="36" class="type-area"/>
+    </clipPath>
+  </defs>
+  <text x="42" y="86" fill="#dce8f5" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="25" clip-path="url(#typed)">Short links. Reliable redirects.</text>
+  <g class="caret-position">
+    <rect x="42" y="63" width="3" height="29" rx="1" fill="#8fc7b3" class="caret"/>
+  </g>
+  <text x="42" y="116" fill="#9fb4cc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12">JAVA 21  |  SPRING BOOT  |  POSTGRESQL  |  REDIS</text>
+</svg>

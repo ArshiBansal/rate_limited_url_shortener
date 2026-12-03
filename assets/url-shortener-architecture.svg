@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 500" role="img" aria-labelledby="title description">
+  <title id="title">URL Shortener architecture</title>
+  <desc id="description">Clients use the Spring Boot API. The API reads and writes link and click data in PostgreSQL, uses Redis for cached destinations and rate limits, exposes metrics for Prometheus to scrape, and Grafana reads those metrics from Prometheus.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0 0L10 4L0 8z" fill="#476a78"/>
+    </marker>
+    <marker id="arrow-start" markerWidth="10" markerHeight="8" refX="1" refY="4" orient="auto">
+      <path d="M10 0L0 4L10 8z" fill="#476a78"/>
+    </marker>
+    <style>
+      text { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+      .heading { font-size: 23px; font-weight: 700; fill: #172b4d; }
+      .label { font-size: 15px; font-weight: 650; fill: #172b4d; }
+      .detail { font-size: 12px; fill: #40566f; }
+      .edge { stroke: #476a78; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
+      .both { stroke: #476a78; stroke-width: 2.5; fill: none; marker-start: url(#arrow-start); marker-end: url(#arrow); }
+      .edge-label { font-size: 11px; fill: #34495e; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1098" height="498" rx="18" fill="#f7f9fc" stroke="#d7e0eb" stroke-width="2"/>
+  <text x="34" y="43" class="heading">URL Shortener | service architecture</text>
+
+  <rect x="38" y="191" width="190" height="94" rx="14" fill="#edf3fa" stroke="#42658a" stroke-width="2"/>
+  <text x="133" y="226" text-anchor="middle" class="label">Browser / client</text>
+  <text x="133" y="250" text-anchor="middle" class="detail">REST requests and redirects</text>
+
+  <rect x="340" y="157" width="260" height="162" rx="14" fill="#dce8f5" stroke="#365f91" stroke-width="2"/>
+  <text x="470" y="195" text-anchor="middle" class="label">Spring Boot API</text>
+  <text x="470" y="222" text-anchor="middle" class="detail">Link lifecycle and validation</text>
+  <text x="470" y="245" text-anchor="middle" class="detail">API key and rate limiting</text>
+  <text x="470" y="268" text-anchor="middle" class="detail">Redirects and click analytics</text>
+  <text x="470" y="296" text-anchor="middle" class="detail">Actuator metrics and health</text>
+
+  <rect x="790" y="80" width="260" height="114" rx="14" fill="#dcefe8" stroke="#39745b" stroke-width="2"/>
+  <text x="920" y="119" text-anchor="middle" class="label">PostgreSQL</text>
+  <text x="920" y="145" text-anchor="middle" class="detail">Durable link records</text>
+  <text x="920" y="168" text-anchor="middle" class="detail">Click events and counters</text>
+
+  <rect x="790" y="268" width="260" height="114" rx="14" fill="#e7e2f2" stroke="#625486" stroke-width="2"/>
+  <text x="920" y="307" text-anchor="middle" class="label">Redis</text>
+  <text x="920" y="333" text-anchor="middle" class="detail">Cached destinations</text>
+  <text x="920" y="356" text-anchor="middle" class="detail">Atomic rate-limit state</text>
+
+  <rect x="340" y="393" width="260" height="76" rx="14" fill="#e4edf0" stroke="#476a78" stroke-width="2"/>
+  <text x="470" y="425" text-anchor="middle" class="label">Prometheus</text>
+  <text x="470" y="449" text-anchor="middle" class="detail">Scrapes /actuator/prometheus</text>
+
+  <rect x="790" y="411" width="260" height="58" rx="14" fill="#e4edf0" stroke="#476a78" stroke-width="2"/>
+  <text x="920" y="447" text-anchor="middle" class="label">Grafana dashboard</text>
+
+  <path d="M228 238H340" class="edge"/>
+  <text x="284" y="225" text-anchor="middle" class="edge-label">HTTPS / HTTP</text>
+
+  <path d="M600 202C680 202 704 137 790 137" class="both"/>
+  <text x="698" y="157" text-anchor="middle" class="edge-label">link and click data</text>
+
+  <path d="M600 277C680 277 704 325 790 325" class="both"/>
+  <text x="697" y="304" text-anchor="middle" class="edge-label">cache and limiter</text>
+
+  <path d="M405 393V319" class="edge"/>
+  <text x="415" y="365" text-anchor="start" class="edge-label">metrics scrape</text>
+
+  <path d="M790 440H600" class="edge"/>
+  <text x="695" y="428" text-anchor="middle" class="edge-label">PromQL</text>
+</svg>
