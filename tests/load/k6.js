@@ -2,7 +2,10 @@ import http from 'k6/http';
 import { check } from 'k6';
 
 const baseUrl = __ENV.BASE_URL || 'http://localhost:8080';
-const apiKey = __ENV.API_KEY || 'dev-api-key-change-me';
+const apiKey = __ENV.API_KEY;
+if (!apiKey) {
+  throw new Error('Set API_KEY to the key configured on the service');
+}
 
 export const options = {
   scenarios: {
