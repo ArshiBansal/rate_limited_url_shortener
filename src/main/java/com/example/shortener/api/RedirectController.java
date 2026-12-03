@@ -19,8 +19,9 @@ public class RedirectController {
     @GetMapping("/{alias:[A-Za-z0-9_-]{3,32}}")
     public ResponseEntity<Void> redirect(@PathVariable String alias) {
         String destination = links.resolveAndRecordClick(alias);
-        return ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
+        return ResponseEntity.status(HttpStatus.FOUND)
                 .header(HttpHeaders.LOCATION, destination)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .build();
     }
 }

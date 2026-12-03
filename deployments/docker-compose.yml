@@ -4,9 +4,9 @@ services:
     environment:
       POSTGRES_DB: shortener
       POSTGRES_USER: shortener
-      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-shortener}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-local-only-change-before-deployment}
     ports:
-      - "5432:5432"
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -18,7 +18,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -32,16 +32,19 @@ services:
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/shortener
       DATABASE_USERNAME: shortener
-      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-shortener}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-local-only-change-before-deployment}
       REDIS_HOST: redis
-      API_KEY: ${API_KEY:-dev-api-key-change-me}
+      API_KEY: ${API_KEY:-local-only-api-key-change-before-deployment}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      ANALYTICS_RETENTION_DAYS: ${ANALYTICS_RETENTION_DAYS:-90}
+      ANALYTICS_RETENTION_CRON: ${ANALYTICS_RETENTION_CRON:-0 15 3 * * *}
       RATE_LIMIT_ALGORITHM: ${RATE_LIMIT_ALGORITHM:-fixed-window}
       RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-100}
       RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
       RATE_LIMIT_FAIL_OPEN: ${RATE_LIMIT_FAIL_OPEN:-true}
+      RATE_LIMIT_TRUSTED_PROXIES: ${RATE_LIMIT_TRUSTED_PROXIES:-}
     ports:
-      - "8080:8080"
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,7 +57,7 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
     ports:
-      - "9090:9090"
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:9090:9090"
     volumes:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -65,10 +68,10 @@ services:
     image: grafana/grafana:11.4.0
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-local-only-change-before-deployment}
       GF_USERS_ALLOW_SIGN_UP: "false"
     ports:
-      - "3000:3000"
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:3000:3000"
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro

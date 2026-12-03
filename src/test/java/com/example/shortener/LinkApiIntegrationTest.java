@@ -25,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 class LinkApiIntegrationTest {
-    private static final String API_KEY = "dev-api-key-change-me";
+    private static final String API_KEY = "test-api-key";
 
     @Container
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -40,6 +40,7 @@ class LinkApiIntegrationTest {
         properties.add("spring.datasource.password", postgres::getPassword);
         properties.add("spring.data.redis.host", redis::getHost);
         properties.add("spring.data.redis.port", redis::getFirstMappedPort);
+        properties.add("app.api-key", () -> API_KEY);
         properties.add("app.rate-limit.max-requests", () -> "100");
     }
 
@@ -61,14 +62,18 @@ class LinkApiIntegrationTest {
                 .andExpect(jsonPath("$.alias").value(alias));
 
         mockMvc.perform(get("/" + alias))
-                .andExpect(status().isMovedPermanently())
+                .andExpect(status().isFound())
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(header().string("Location", "https://example.com/integration"));
+
+        mockMvc.perform(get("/" + alias))
+                .andExpect(status().isFound());
 
         mockMvc.perform(get("/api/v1/links/" + alias + "/stats")
                         .header("Authorization", "Bearer " + API_KEY))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalClicks").value(1))
-                .andExpect(jsonPath("$.clicksByDay[0].clicks").value(1));
+                .andExpect(jsonPath("$.totalClicks").value(2))
+                .andExpect(jsonPath("$.clicksByDay[0].clicks").value(2));
     }
 
     @Test
