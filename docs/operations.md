@@ -20,7 +20,7 @@ Services and local endpoints:
 | Prometheus | `9090` | Scrape target status at `/targets` |
 | Grafana | `3000` | Provisioned URL Shortener dashboard |
 
-The Compose file uses named volumes `postgres-data`, `prometheus-data`, and `grafana-data`. `docker compose ... down` stops and removes containers but retains volume data. Adding `-v` deletes the volumes.
+All published service ports bind to `127.0.0.1` by default. The `APP_BIND_ADDRESS` variable changes that address; do so only when remote access is intended and protected. Compose uses clearly named local-only API, database, and Grafana credentials; set unique values in `.env` before any non-local use. The Compose file uses named volumes `postgres-data`, `prometheus-data`, and `grafana-data`. `docker compose ... down` stops and removes containers but retains volume data. Adding `-v` deletes the volumes.
 
 ## Health and metrics
 
@@ -39,7 +39,7 @@ The dashboard is provisioned from `deployments/observability/grafana`. It curren
 | Redis unavailable during rate-limit check, `RATE_LIMIT_FAIL_OPEN=true` | Request continues without an enforced limit; a warning is logged and remaining quota is reported as `unavailable`. |
 | Redis unavailable during rate-limit check, `RATE_LIMIT_FAIL_OPEN=false` | Request receives `503 Service Unavailable`. |
 | Redis unavailable during cache read/write | Service falls back to PostgreSQL and logs the cache failure. |
-| Redis unavailable during deactivation invalidation | PostgreSQL is updated, but a cached destination may remain redirectable until the cache TTL (up to 24 hours). |
+| Redis unavailable during deactivation invalidation | PostgreSQL remains authoritative; cached redirect hits check active/expiry state in PostgreSQL, so subsequent requests receive `404`. The failed invalidation is logged and may leave an unused cache entry until TTL. |
 | PostgreSQL unavailable | Persistent link lookups, writes, and analytics cannot be served; inspect app and database logs. |
 | Prometheus cannot scrape the API | Check the app health, Compose network, target URL, and `/actuator/prometheus`. |
 
@@ -48,7 +48,7 @@ Use the fail-open setting deliberately: it favors availability over enforcing a 
 ## Data safety and recovery
 
 - Link records and click events live in PostgreSQL; Redis is rebuildable cache/rate-limit state.
-- `link_clicks` has no retention job, so the event table grows as redirects are recorded.
+- A daily scheduled job deletes `link_clicks` events older than `ANALYTICS_RETENTION_DAYS` (90 days by default). Lifetime counts on `short_links` are not deleted; daily event detail older than the retention window is unavailable.
 - The current project does not schedule or verify backups. Before a destructive local reset, create and check a database backup using a PostgreSQL backup tool such as `pg_dump`.
 - Keep backup files outside the repository and protect them as user data. Do not commit them.
 - Do not use `docker compose ... down -v` unless you intend to delete the local database and observability volumes.
@@ -57,9 +57,9 @@ After a data restore, verify the migration history, check the app readiness endp
 
 ## Secrets and network exposure
 
-The default API key, database password, Grafana login, and unauthenticated Redis are for local use only. Set unique `API_KEY`, `DATABASE_PASSWORD`, and `GRAFANA_ADMIN_PASSWORD` values for a personal deployment; configure Redis authentication and firewall rules if it is reachable outside the local host.
+The application has no built-in API-key default and fails to start when `API_KEY` is unset or blank. Compose supplies explicit local-only credentials for convenience; replace them with unique secrets and configure Redis authentication before any remote deployment.
 
-Compose publishes all service ports. Restrict them to trusted interfaces/networks or put the app behind a TLS-terminating reverse proxy before remote access. The service uses the socket remote address for rate limiting and does not trust forwarded-IP headers; a reverse proxy may therefore cause all clients to share one limit.
+Compose ports are loopback-bound by default. Restrict services to trusted interfaces/networks or put the app behind a TLS-terminating reverse proxy before remote access. Rate limiting ignores forwarded headers unless the proxy's socket IP/CIDR is listed in `RATE_LIMIT_TRUSTED_PROXIES`. Configure only trusted proxies that sanitize or correctly append `X-Forwarded-For`; otherwise spoofed headers could bypass per-client limits.
 
 ## Routine shutdown
 

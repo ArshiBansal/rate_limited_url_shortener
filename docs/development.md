@@ -20,7 +20,7 @@ From the repository root:
 docker compose -f deployments/docker-compose.yml up --build
 ```
 
-The API listens on port `8080`. Swagger UI is at `/swagger-ui/index.html`; Prometheus and Grafana are at ports `9090` and `3000`. Defaults are intended only for local development. Set `API_KEY`, `DATABASE_PASSWORD`, and `GRAFANA_ADMIN_PASSWORD` in the shell or an ignored `.env` file before exposing services to other machines.
+The API listens on port `8080`. Swagger UI is at `/swagger-ui/index.html`; Prometheus and Grafana are at ports `9090` and `3000`. Compose binds ports to loopback and supplies clearly marked local-only credentials. Replace them before any non-local use. The app itself requires an explicit non-empty `API_KEY` and does not provide a default.
 
 ### Option B: run the application from Maven
 
@@ -30,19 +30,22 @@ Start just the application dependencies:
 docker compose -f deployments/docker-compose.yml up -d postgres redis
 ```
 
-Then run from the project root:
+Then run from the project root (PowerShell):
 
-```bash
+```powershell
+$env:API_KEY = "local-development-key"
+$env:DATABASE_USERNAME = "shortener"
+$env:DATABASE_PASSWORD = "local-only-change-before-deployment"
 mvn spring-boot:run
 ```
 
-Spring reads `src/main/resources/application.yml`. Local defaults use PostgreSQL at `localhost:5432` and Redis at `localhost:6379`; Flyway applies pending migrations at application startup.
+Spring reads `src/main/resources/application.yml`. Local defaults use PostgreSQL at `localhost:5432` and Redis at `localhost:6379`; set the same credentials used by the Compose PostgreSQL service and Flyway applies pending migrations at application startup. In Bash, export `API_KEY`, `DATABASE_USERNAME`, and `DATABASE_PASSWORD` before running Maven.
 
 ## Configuration while developing
 
-The main settings are `API_KEY`, `PUBLIC_BASE_URL`, `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `RATE_LIMIT_ALGORITHM`, `RATE_LIMIT_MAX_REQUESTS`, `RATE_LIMIT_WINDOW_SECONDS`, and `RATE_LIMIT_FAIL_OPEN`. Defaults and behavior are documented in the [README configuration table](../README.md#configuration).
+The main settings are `API_KEY`, `PUBLIC_BASE_URL`, `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `RATE_LIMIT_ALGORITHM`, `RATE_LIMIT_MAX_REQUESTS`, `RATE_LIMIT_WINDOW_SECONDS`, `RATE_LIMIT_FAIL_OPEN`, `RATE_LIMIT_TRUSTED_PROXIES`, and `ANALYTICS_RETENTION_DAYS`. Defaults and behavior are documented in the [README configuration table](../README.md#configuration).
 
-The current auth model is a single shared Bearer key. Set the same `API_KEY` for the app and for curl or k6 clients. Do not put real secrets in tracked files.
+The current auth model is a single shared Bearer key. Set the same `API_KEY` for the app and for curl or k6 clients. Do not put real secrets in tracked files. Use `RATE_LIMIT_TRUSTED_PROXIES` only when traffic arrives through a controlled proxy that sanitizes or appends forwarding headers.
 
 ## Database changes
 
@@ -60,7 +63,7 @@ mvn test
 mvn verify
 ```
 
-`UrlValidatorTest` exercises URL acceptance and rejection. `LinkApiIntegrationTest` uses Testcontainers for PostgreSQL and Redis and covers create, redirect, click statistics, and API-key protection. Testcontainers skips the integration-test class when Docker is unavailable.
+`UrlValidatorTest` exercises URL acceptance and rejection. Unit tests cover proxy identity, limiter failure modes, cache invalidation failure, and retention. `LinkApiIntegrationTest` uses Testcontainers for PostgreSQL and Redis and covers create, redirect, click statistics, and API-key protection. Testcontainers skips the integration-test class when Docker is unavailable.
 
 CI is defined in `.github/workflows/ci.yml`; it uses Java 21 and runs Maven `verify`.
 
@@ -68,7 +71,7 @@ Optional load test when k6 is available:
 
 ```bash
 k6 run -e BASE_URL=http://localhost:8080 \
-  -e API_KEY=dev-api-key-change-me tests/load/k6.js
+  -e API_KEY=local-development-key tests/load/k6.js
 ```
 
 ## Local troubleshooting
