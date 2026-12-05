@@ -114,11 +114,6 @@ public class LinkService {
             }
         }
 
-        @Transactional
-        public List<LinkResponses.Link> createBulk(List<LinkRequests.CreateLink> requests, String ownerId) {
-            return requests.stream().map(request -> create(request, ownerId, null)).toList();
-        }
-
         String alias = requestedAlias == null || requestedAlias.isBlank() ? generateAlias() : requestedAlias;
         if (links.existsById(alias)) {
             throw new LinkConflictException("The requested alias is already in use");
@@ -141,6 +136,11 @@ public class LinkService {
             }
             throw exception;
         }
+    }
+
+    @Transactional
+    public List<LinkResponses.Link> createBulk(List<LinkRequests.CreateLink> requests, String ownerId) {
+        return requests.stream().map(request -> create(request, ownerId, null)).toList();
     }
 
     @Transactional(readOnly = true)

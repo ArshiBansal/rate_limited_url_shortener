@@ -4,7 +4,6 @@ import com.example.shortener.domain.ShortLink;
 import com.example.shortener.repository.LinkClickRepository;
 import com.example.shortener.repository.ShortLinkRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -50,7 +49,7 @@ class LinkServiceCacheTest {
     }
 
     @Test
-    void expiredCachedDestinationIsNotServed() {
+    void malformedCacheEntryFallsBackToPostgres() {
         String alias = "expired-cache";
         ShortLinkRepository links = mock(ShortLinkRepository.class);
         LinkClickRepository clicks = mock(LinkClickRepository.class);
@@ -58,13 +57,14 @@ class LinkServiceCacheTest {
         @SuppressWarnings("unchecked")
         ValueOperations<String, String> values = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(values);
-        when(values.get("short-link:v2:" + alias))
-                .thenReturn("{\"originalUrl\":\"https://example.com/destination\",\"expiresAt\":\"2000-01-01T00:00:00Z\"}");
+        when(values.get("short-link:v2:" + alias)).thenReturn("not-json");
+        when(links.findById(alias)).thenReturn(Optional.empty());
 
         LinkService service = service(links, clicks, redis);
 
         assertThrows(LinkNotFoundException.class, () -> service.resolveAndRecordClick(alias));
         verify(clicks, never()).recordClick(any(), any());
+        verify(links).findById(alias);
     }
 
     @Test
@@ -90,7 +90,7 @@ class LinkServiceCacheTest {
                 links,
                 clicks,
                 redis,
-                new ObjectMapper().registerModule(new JavaTimeModule()),
+                new ObjectMapper(),
                 "http://localhost:8080");
     }
 }

@@ -7,7 +7,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,9 +34,11 @@ public class AccountController {
             HttpServletRequest servletRequest) {
         ApiKeyPrincipal principal = principal(servletRequest);
         if (!principal.administrator()) {
-            throw new SecurityException("Only the bootstrap administrator can create owners");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the bootstrap administrator can create owners");
         }
-        return ResponseEntity.status(HttpStatus.CREATED).body(apiKeys.createOwner(request.name()));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .cacheControl(CacheControl.noStore())
+                .body(apiKeys.createOwner(request.name()));
     }
 
     @PostMapping("/keys")
@@ -43,6 +47,7 @@ public class AccountController {
             HttpServletRequest servletRequest) {
         ApiKeyPrincipal principal = principal(servletRequest);
         return ResponseEntity.status(HttpStatus.CREATED)
+                .cacheControl(CacheControl.noStore())
                 .body(apiKeys.createKey(principal.ownerId(), request.name()));
     }
 

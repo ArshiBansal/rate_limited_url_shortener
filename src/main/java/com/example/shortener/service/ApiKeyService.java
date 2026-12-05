@@ -48,7 +48,7 @@ public class ApiKeyService {
     @Transactional
     public void revokeKey(String ownerId, String keyId) {
         ApiKey key = apiKeys.findByIdAndOwnerIdAndActiveTrue(keyId, ownerId)
-                .orElseThrow(() -> new LinkNotFoundException("API key not found"));
+                .orElseThrow(() -> new ApiKeyNotFoundException(keyId));
         key.revoke();
         apiKeys.save(key);
     }

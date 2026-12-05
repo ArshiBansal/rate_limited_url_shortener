@@ -7,6 +7,8 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,6 +36,28 @@ class RateLimitInterceptorTest {
         assertTrue(failClosedResponse.getContentAsString().contains("Rate limiter unavailable"));
     }
 
+    @Test
+    void managementRedirectAndApiKeyBucketsUseSeparateLimits() throws Exception {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        org.mockito.Mockito.when(redis.execute(any(RedisScript.class), anyList(), any(Object[].class)))
+                .thenReturn(List.of(1L, 30_000L));
+        RateLimitInterceptor interceptor = new RateLimitInterceptor(redis, 10, 100, 2, 60, "fixed-window", true, "");
+
+        MockHttpServletRequest management = request("/api/v1/links");
+        MockHttpServletResponse managementResponse = new MockHttpServletResponse();
+        assertTrue(interceptor.preHandle(management, managementResponse, null));
+        assertEquals("10", managementResponse.getHeader("X-RateLimit-Limit"));
+
+        management.setAttribute(ApiKeyPrincipal.REQUEST_ATTRIBUTE, new ApiKeyPrincipal("owner", "key-id", false));
+        assertTrue(interceptor.checkApiKey(management, managementResponse));
+        assertEquals("2", managementResponse.getHeader("X-RateLimit-Limit"));
+        assertEquals("api-key", managementResponse.getHeader("X-RateLimit-Scope"));
+
+        MockHttpServletResponse redirectResponse = new MockHttpServletResponse();
+        assertTrue(interceptor.preHandle(request("/short-alias"), redirectResponse, null));
+        assertEquals("100", redirectResponse.getHeader("X-RateLimit-Limit"));
+    }
+
     private StringRedisTemplate unavailableRedis() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         doThrow(new DataAccessResourceFailureException("Redis unavailable"))
@@ -42,8 +66,13 @@ class RateLimitInterceptorTest {
     }
 
     private MockHttpServletRequest request() {
+        return request("/");
+    }
+
+    private MockHttpServletRequest request(String uri) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr("192.0.2.10");
+        request.setRequestURI(uri);
         return request;
     }
 }

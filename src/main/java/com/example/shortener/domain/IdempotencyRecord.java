@@ -2,23 +2,24 @@ package com.example.shortener.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.IdClass;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
-import java.io.Serializable;
 import java.time.Instant;
 
 @Entity
 @Table(name = "link_idempotency")
-@IdClass(IdempotencyRecord.Key.class)
 public class IdempotencyRecord {
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
     @Column(name = "owner_id", length = 36, nullable = false, updatable = false)
     private String ownerId;
 
-    @Id
     @Column(name = "idempotency_key", length = 128, nullable = false, updatable = false)
     private String idempotencyKey;
 
@@ -40,6 +41,10 @@ public class IdempotencyRecord {
         this.requestHash = requestHash;
     }
 
+    public Long getId() {
+        return id;
+    }
+
     @PrePersist
     void setCreatedAt() {
         if (createdAt == null) {
@@ -59,33 +64,4 @@ public class IdempotencyRecord {
         this.alias = alias;
     }
 
-    public static class Key implements Serializable {
-        private String ownerId;
-        private String idempotencyKey;
-
-        public Key() {
-        }
-
-        public Key(String ownerId, String idempotencyKey) {
-            this.ownerId = ownerId;
-            this.idempotencyKey = idempotencyKey;
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            if (this == other) {
-                return true;
-            }
-            if (!(other instanceof Key key)) {
-                return false;
-            }
-            return java.util.Objects.equals(ownerId, key.ownerId)
-                    && java.util.Objects.equals(idempotencyKey, key.idempotencyKey);
-        }
-
-        @Override
-        public int hashCode() {
-            return java.util.Objects.hash(ownerId, idempotencyKey);
-        }
-    }
 }

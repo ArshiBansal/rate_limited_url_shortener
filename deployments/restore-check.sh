@@ -12,11 +12,6 @@ fi
 createdb --maintenance-db=postgres "$database"
 pg_restore --exit-on-error --no-owner --dbname="$database" "$backup"
 
-links="$(psql --tuples-only --no-align --dbname="$database" \
-    -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'short_links'")"
-if [ "$links" != "1" ]; then
-    echo "Restore verification failed: short_links table is missing" >&2
-    exit 1
-fi
+link_count="$(psql --tuples-only --no-align --dbname="$database" -c "SELECT count(*) FROM short_links")"
 
-echo "Restore verified in database: $database"
+echo "Restore verified in database: $database (short_links rows: $link_count)"

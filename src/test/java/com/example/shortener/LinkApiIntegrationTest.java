@@ -16,7 +16,10 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.UUID;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -79,6 +82,24 @@ class LinkApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalClicks").value(2))
                 .andExpect(jsonPath("$.clicksByDay[0].clicks").value(2));
+
+        String from = LocalDate.now(ZoneOffset.UTC).minusDays(1).toString();
+        String to = LocalDate.now(ZoneOffset.UTC).toString();
+        mockMvc.perform(get("/api/v1/links/" + alias + "/stats")
+                        .param("from", from)
+                        .param("to", to)
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.from").value(from))
+                .andExpect(jsonPath("$.to").value(to))
+                .andExpect(jsonPath("$.clicksByDay[0].clicks").value(2));
+
+        mockMvc.perform(get("/api/v1/links/" + alias + "/stats.csv")
+                        .param("from", from)
+                        .param("to", to)
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(",2")));
     }
 
     @Test
@@ -99,6 +120,12 @@ class LinkApiIntegrationTest {
         String originalKey = owner.get("apiKey").asText();
         String ownerId = owner.get("ownerId").asText();
         String alias = "own-" + UUID.randomUUID().toString().substring(0, 8);
+
+        mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", "Bearer " + originalKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"not-an-admin\"}"))
+                .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/v1/links")
                         .header("Authorization", "Bearer " + originalKey)

@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
 
 public interface IdempotencyRecordRepository
-        extends JpaRepository<IdempotencyRecord, IdempotencyRecord.Key> {
+        extends JpaRepository<IdempotencyRecord, Long> {
     @Modifying
     @Query(value = """
             insert into link_idempotency (owner_id, idempotency_key, request_hash)

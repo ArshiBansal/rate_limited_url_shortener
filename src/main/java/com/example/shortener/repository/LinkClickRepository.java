@@ -22,7 +22,7 @@ public interface LinkClickRepository extends JpaRepository<LinkClick, Long> {
     void recordClick(@Param("alias") String alias, @Param("clickedAt") Instant clickedAt);
 
     @Query(value = """
-            select cast(clicked_at as date) as day, count(*) as clicks
+            select cast(clicked_at at time zone 'UTC' as date) as day, count(*) as clicks
             from link_clicks
             where alias = :alias and clicked_at >= :from
             group by cast(clicked_at as date)
@@ -31,7 +31,7 @@ public interface LinkClickRepository extends JpaRepository<LinkClick, Long> {
     List<DailyClickCount> findDailyClicks(@Param("alias") String alias, @Param("from") Instant from);
 
     @Query(value = """
-            select cast(clicked_at as date) as day, count(*) as clicks
+            select cast(clicked_at at time zone 'UTC' as date) as day, count(*) as clicks
             from link_clicks
             where alias = :alias and clicked_at >= :from and clicked_at < :until
             group by cast(clicked_at as date)
