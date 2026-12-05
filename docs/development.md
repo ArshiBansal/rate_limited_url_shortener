@@ -43,9 +43,9 @@ Spring reads `src/main/resources/application.yml`. Local defaults use PostgreSQL
 
 ## Configuration while developing
 
-The main settings are `API_KEY`, `PUBLIC_BASE_URL`, `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `RATE_LIMIT_ALGORITHM`, `RATE_LIMIT_MAX_REQUESTS`, `RATE_LIMIT_WINDOW_SECONDS`, `RATE_LIMIT_FAIL_OPEN`, `RATE_LIMIT_TRUSTED_PROXIES`, and `ANALYTICS_RETENTION_DAYS`. Defaults and behavior are documented in the [README configuration table](../README.md#configuration).
+The main settings are `API_KEY`, `PUBLIC_BASE_URL`, `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `RATE_LIMIT_ALGORITHM`, `RATE_LIMIT_MANAGEMENT_MAX_REQUESTS`, `RATE_LIMIT_REDIRECT_MAX_REQUESTS`, `RATE_LIMIT_API_KEY_MAX_REQUESTS`, `RATE_LIMIT_WINDOW_SECONDS`, `RATE_LIMIT_FAIL_OPEN`, `RATE_LIMIT_TRUSTED_PROXIES`, `ANALYTICS_RETENTION_DAYS`, `BACKUP_INTERVAL_SECONDS`, and `BACKUP_RETENTION_DAYS`. Defaults and behavior are documented in the [README configuration table](../README.md#configuration).
 
-The current auth model is a single shared Bearer key. Set the same `API_KEY` for the app and for curl or k6 clients. Do not put real secrets in tracked files. Use `RATE_LIMIT_TRUSTED_PROXIES` only when traffic arrives through a controlled proxy that sanitizes or appends forwarding headers.
+The configured `API_KEY` is a bootstrap administrator Bearer key that can create owner accounts. Each owner receives a distinct API key; generated keys are stored as hashes and are returned only once. Do not put real secrets in tracked files. Use `RATE_LIMIT_TRUSTED_PROXIES` only when traffic arrives through a controlled proxy that sanitizes or appends forwarding headers.
 
 ## Database changes
 
