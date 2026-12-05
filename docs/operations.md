@@ -17,10 +17,11 @@ Services and local endpoints:
 | App | `8080` | REST API, Swagger UI, health and metrics endpoints |
 | PostgreSQL | `5432` | Persistent link records and click events |
 | Redis | `6379` | Rate-limit keys and cached destinations |
+| PostgreSQL backup | — | Daily verified custom-format dumps in `postgres-backups` volume |
 | Prometheus | `9090` | Scrape target status at `/targets` |
 | Grafana | `3000` | Provisioned URL Shortener dashboard |
 
-All published service ports bind to `127.0.0.1` by default. The `APP_BIND_ADDRESS` variable changes that address; do so only when remote access is intended and protected. Compose uses clearly named local-only API, database, and Grafana credentials; set unique values in `.env` before any non-local use. The Compose file uses named volumes `postgres-data`, `prometheus-data`, and `grafana-data`. `docker compose ... down` stops and removes containers but retains volume data. Adding `-v` deletes the volumes.
+All published service ports bind to `127.0.0.1` by default. The `APP_BIND_ADDRESS` variable changes that address; do so only when remote access is intended and protected. Compose uses clearly named local-only API, database, and Grafana credentials; set unique values in `.env` before any non-local use. The Compose file uses named volumes `postgres-data`, `postgres-backups`, `prometheus-data`, and `grafana-data`. `docker compose ... down` stops and removes containers but retains volume data. Adding `-v` deletes the volumes, including backups.
 
 ## Health and metrics
 
@@ -39,7 +40,7 @@ The dashboard is provisioned from `deployments/observability/grafana`. It curren
 | Redis unavailable during rate-limit check, `RATE_LIMIT_FAIL_OPEN=true` | Request continues without an enforced limit; a warning is logged and remaining quota is reported as `unavailable`. |
 | Redis unavailable during rate-limit check, `RATE_LIMIT_FAIL_OPEN=false` | Request receives `503 Service Unavailable`. |
 | Redis unavailable during cache read/write | Service falls back to PostgreSQL and logs the cache failure. |
-| Redis unavailable during deactivation invalidation | PostgreSQL remains authoritative; cached redirect hits check active/expiry state in PostgreSQL, so subsequent requests receive `404`. The failed invalidation is logged and may leave an unused cache entry until TTL. |
+| Redis unavailable during deactivation invalidation | PostgreSQL remains authoritative; stale cache state can be served only until the five-second maximum TTL. The failed invalidation is logged. |
 | PostgreSQL unavailable | Persistent link lookups, writes, and analytics cannot be served; inspect app and database logs. |
 | Prometheus cannot scrape the API | Check the app health, Compose network, target URL, and `/actuator/prometheus`. |
 
@@ -48,16 +49,30 @@ Use the fail-open setting deliberately: it favors availability over enforcing a 
 ## Data safety and recovery
 
 - Link records and click events live in PostgreSQL; Redis is rebuildable cache/rate-limit state.
+- The `postgres-backup` Compose service writes a custom-format dump immediately on startup, verifies its archive with `pg_restore --list`, then repeats every `BACKUP_INTERVAL_SECONDS` (default 86400). It removes verified dumps older than `BACKUP_RETENTION_DAYS` (default 14).
 - A daily scheduled job deletes `link_clicks` events older than `ANALYTICS_RETENTION_DAYS` (90 days by default). Lifetime counts on `short_links` are not deleted; daily event detail older than the retention window is unavailable.
-- The current project does not schedule or verify backups. Before a destructive local reset, create and check a database backup using a PostgreSQL backup tool such as `pg_dump`.
-- Keep backup files outside the repository and protect them as user data. Do not commit them.
+- Backups live in a separate named Docker volume and are not a substitute for off-host copies. Protect backup data and do not commit it.
 - Do not use `docker compose ... down -v` unless you intend to delete the local database and observability volumes.
 
-After a data restore, verify the migration history, check the app readiness endpoint, and inspect a known link and its stats before relying on the service.
+To test the newest backup without replacing the live database, choose a backup file and restore it into an isolated database:
+
+```bash
+docker compose -f deployments/docker-compose.yml exec postgres-backup \
+  sh /usr/local/bin/restore-check.sh /backups/shortener-YYYYMMDDTHHMMSSZ.dump shortener_restore_check
+```
+
+The script fails unless PostgreSQL can restore the dump and the expected `short_links` table exists. Inspect the restored data and drop the verification database when finished:
+
+```bash
+docker compose -f deployments/docker-compose.yml exec postgres \
+  dropdb -U shortener shortener_restore_check
+```
+
+For an actual recovery, stop the app, take an additional copy of the current data, restore into the intended database, then check Flyway history, readiness, and known link records/stats before restarting normal traffic.
 
 ## Secrets and network exposure
 
-The application has no built-in API-key default and fails to start when `API_KEY` is unset or blank. Compose supplies explicit local-only credentials for convenience; replace them with unique secrets and configure Redis authentication before any remote deployment.
+The application has no built-in API-key default and fails to start when `API_KEY` is unset or blank. The configured key is the bootstrap administrator credential; protect it because it can create owners. Compose supplies explicit local-only credentials for convenience; replace them with unique secrets and configure Redis authentication before any remote deployment.
 
 Compose ports are loopback-bound by default. Restrict services to trusted interfaces/networks or put the app behind a TLS-terminating reverse proxy before remote access. Rate limiting ignores forwarded headers unless the proxy's socket IP/CIDR is listed in `RATE_LIMIT_TRUSTED_PROXIES`. Configure only trusted proxies that sanitize or correctly append `X-Forwarded-For`; otherwise spoofed headers could bypass per-client limits.
 

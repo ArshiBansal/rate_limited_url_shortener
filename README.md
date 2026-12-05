@@ -53,11 +53,12 @@
 | Short-link creation | Generate a seven-character Base62 alias or request a custom alias. |
 | URL validation | Accept absolute HTTP/HTTPS destinations with a host; reject URL user-info. |
 | Expiration | Optional future ISO-8601 instant; expired links no longer resolve. |
-| Link management | Paginated listing, active-link metadata, and soft deactivation. |
-| Redirects | Public temporary `302 Found` redirects with `Cache-Control: no-store`; each successful redirect records a click. |
-| Analytics | Lifetime click counter, last-click time, and daily counts for the last 30 days. |
-| Request safety | Shared Bearer API key for management endpoints; request IDs on responses. |
-| Rate limiting | Per socket address, or a forwarded client address only when the immediate proxy is explicitly trusted. |
+| Link management | Owner-scoped listing, metadata, soft deactivation, bulk creation, and idempotent single-link creation. |
+| Redirects | Public temporary `302 Found` redirects with `Cache-Control: no-store`; Redis cache entries are capped at five seconds and invalidated after deactivation commits. |
+| Analytics | Lifetime click counter, date-filtered daily counts, and per-link CSV export. Click analytics do not capture referrer, IP, or device data. |
+| Request safety | Owner-scoped Bearer API keys, one-time key issuance, revocation, and a bootstrap administrator key; request IDs on responses. |
+| Rate limiting | Separate management and redirect limits, with an optional additional per-API-key quota. |
+| Data recovery | Compose-managed verified PostgreSQL backups with configurable interval/retention and an isolated restore-check script. |
 | Observability | Liveness/readiness probes, Prometheus metrics, structured JSON logs, Grafana dashboard. |
 | Local development | Docker Compose for the app, PostgreSQL, Redis, Prometheus, and Grafana. |
 
@@ -73,16 +74,18 @@ No throughput, latency, traffic, or production-availability figures are claimed.
 
 ### Create/manage flow
 
-The rate-limit interceptor executes before API-key validation. Valid requests are then checked and persisted.
+Management requests are first checked against the client-address limit. Valid API keys then receive the optional per-key quota check before the request is validated and persisted.
 
 ```mermaid
 flowchart LR
-    request["POST /api/v1/links"] --> limiter{"Redis rate limit"}
+    request["POST /api/v1/links"] --> limiter{"Redis IP limit"}
     limiter -->|"over limit"| limited["429 + Retry-After"]
     limiter -->|"Redis down + fail closed"| unavailable["503 Service Unavailable"]
     limiter -->|"allowed or fail open"| auth{"Bearer key"}
     auth -->|"invalid"| unauthorized["401 Unauthorized"]
-    auth -->|"valid"| validate["Validate URL, alias, expiry"]
+    auth -->|"valid"| keyQuota{"Optional API-key quota"}
+    keyQuota -->|"over limit"| limited
+    keyQuota -->|"allowed or disabled"| validate["Validate URL, alias, expiry"]
     validate -->|"invalid"| badRequest["400 Bad Request"]
     validate -->|"valid"| db[("PostgreSQL")]
     db --> created["201 Created"]
@@ -112,7 +115,7 @@ flowchart LR
     cache -->|"hit and unexpired"| analytics["Record click in PostgreSQL"]
     cache -->|"miss"| lookup[("Load active link from PostgreSQL")]
     lookup -->|"missing, inactive, or expired"| missing["404 Not Found"]
-    lookup -->|"found"| warm["Cache up to 24 h"]
+    lookup -->|"found"| warm["Cache up to 5 s"]
     warm --> analytics
     analytics --> redirect["302 + no-store"]
 
@@ -132,15 +135,23 @@ The diagrams use a restrained blue, teal, purple, green, and slate palette. No p
 
 ## API
 
-All `/api/v1/**` endpoints require `Authorization: Bearer <API_KEY>`. Redirects are public. Invalid-key management requests are still counted by the rate limiter because rate limiting runs first.
+All `/api/v1/**` endpoints require `Authorization: Bearer <API_KEY>`. `API_KEY` is a bootstrap administrator credential; generated keys are scoped to one owner and stored as hashes. Redirects are public. The client-address limit applies before authentication; the optional per-key quota applies after successful authentication.
 
 | Method | Path | Auth | Success | Description |
 |---|---|---:|---:|---|
 | `POST` | `/api/v1/links` | Bearer | `201` | Create generated or custom alias |
+| `POST` | `/api/v1/links/bulk` | Bearer | `201` | Atomically create up to 100 links |
 | `GET` | `/api/v1/links?page=0&size=20` | Bearer | `200` | List newest-first; page size 1–100 |
 | `GET` | `/api/v1/links/{alias}` | Bearer | `200` | Read active, unexpired metadata |
-| `GET` | `/api/v1/links/{alias}/stats` | Bearer | `200` | Read click totals and daily counts |
+| `GET` | `/api/v1/links/{alias}/stats?from=2026-01-01&to=2026-01-31` | Bearer | `200` | Read click totals and daily counts for a date range |
+| `GET` | `/api/v1/links/{alias}/stats.csv?from=2026-01-01&to=2026-01-31` | Bearer | `200` | Export daily click counts as CSV |
 | `DELETE` | `/api/v1/links/{alias}` | Bearer | `204` | Soft-deactivate a link |
+| `POST` | `/api/v1/users` | Bootstrap admin | `201` | Create an owner and its initial key |
+| `POST` | `/api/v1/keys` | Bearer | `201` | Issue another key for the current owner |
+| `DELETE` | `/api/v1/keys/{keyId}` | Bearer | `204` | Revoke a key for the current owner |
+| `POST` | `/api/v1/users` | Bootstrap admin | `201` | Create an owner and issue its initial key |
+| `POST` | `/api/v1/keys` | Bearer | `201` | Issue another key for the authenticated owner |
+| `DELETE` | `/api/v1/keys/{keyId}` | Bearer | `204` | Revoke one of the owner's keys |
 | `GET` | `/{alias}` | None | `302` | Temporary redirect and record a click |
 
 ### Create a link
@@ -250,7 +261,7 @@ Connection and limiter defaults are for local development; `API_KEY` is always r
 |---|---|---|
 | `PORT` | `8080` | HTTP port |
 | `APP_BIND_ADDRESS` | `127.0.0.1` (Compose only) | Host interface for Compose-published ports |
-| `API_KEY` | none (required) | Shared Bearer secret for management routes; startup fails if blank or unset |
+| `API_KEY` | none (required) | Bootstrap administrator Bearer key; startup fails if blank or unset |
 | `PUBLIC_BASE_URL` | `http://localhost:8080` | Base URL used to construct `shortUrl` |
 | `DATABASE_URL` | `jdbc:postgresql://localhost:5432/shortener` | PostgreSQL JDBC URL |
 | `DATABASE_USERNAME` | none (required) | PostgreSQL username |
@@ -258,12 +269,16 @@ Connection and limiter defaults are for local development; `API_KEY` is always r
 | `REDIS_HOST` | `localhost` | Redis hostname |
 | `REDIS_PORT` | `6379` | Redis port |
 | `RATE_LIMIT_ALGORITHM` | `fixed-window` | `fixed-window` or `sliding-window` |
-| `RATE_LIMIT_MAX_REQUESTS` | `100` | Per-client-address request cap |
+| `RATE_LIMIT_MANAGEMENT_MAX_REQUESTS` | `100` | Management requests per client address (falls back to legacy `RATE_LIMIT_MAX_REQUESTS`) |
+| `RATE_LIMIT_REDIRECT_MAX_REQUESTS` | `1000` | Redirect requests per client address |
+| `RATE_LIMIT_API_KEY_MAX_REQUESTS` | `0` | Additional per-key management cap; `0` disables this bucket |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Window duration; positive integer |
 | `RATE_LIMIT_FAIL_OPEN` | `true` | Continue during Redis outage, or return 503 when `false` |
 | `RATE_LIMIT_TRUSTED_PROXIES` | empty | Comma-separated trusted proxy IPs/CIDRs allowed to supply `X-Forwarded-For` |
 | `ANALYTICS_RETENTION_DAYS` | `90` | Days to retain individual click events; lifetime link counters remain |
 | `ANALYTICS_RETENTION_CRON` | `0 15 3 * * *` | Daily cleanup schedule in the application timezone |
+| `BACKUP_INTERVAL_SECONDS` | `86400` | PostgreSQL backup cadence in Compose |
+| `BACKUP_RETENTION_DAYS` | `14` | Keep verified Compose backups for this many days |
 | `GRAFANA_ADMIN_USER` | `admin` | Grafana username in Compose |
 | `GRAFANA_ADMIN_PASSWORD` | local-only default | Grafana password in Compose |
 
@@ -280,7 +295,7 @@ In PowerShell, use `$env:API_KEY = "..."`. Set `APP_BIND_ADDRESS` only when inte
 
 ## Redis caching and rate limiting
 
-The limiter runs for management endpoints and redirects. By default it keys on the socket's remote address and ignores forwarded headers. `RATE_LIMIT_TRUSTED_PROXIES` accepts explicit proxy IPs/CIDRs; only when the socket peer matches one does the limiter parse `X-Forwarded-For`, walking back through trusted proxy hops. Health probes and Swagger/OpenAPI resources are excluded. Because the limiter executes before API-key validation, invalid-key attempts also consume quota.
+The limiter runs for management endpoints and redirects with independent per-IP limits. `RATE_LIMIT_API_KEY_MAX_REQUESTS` optionally adds a distinct owner-key bucket. It keys client limits on the socket's remote address and ignores forwarded headers by default. `RATE_LIMIT_TRUSTED_PROXIES` accepts explicit proxy IPs/CIDRs; only when the socket peer matches one does the limiter parse `X-Forwarded-For`, walking back through trusted proxy hops. Health probes and Swagger/OpenAPI resources are excluded.
 
 | Algorithm | Redis structure | Behavior and tradeoff |
 |---|---|---|
@@ -290,7 +305,7 @@ The limiter runs for management endpoints and redirects. By default it keys on t
 > [!IMPORTANT]
 > **Redis limiter outage:** `RATE_LIMIT_FAIL_OPEN=true` permits requests if the limit cannot be checked. Set it to `false` to return `503 Service Unavailable` instead.
 
-Cache-aside lookups fall back to PostgreSQL when Redis reads or writes fail. Destination entries live for at most 24 hours, shortened to the remaining link lifetime when that is sooner. A cached hit still checks the link's active and expiry state in PostgreSQL, so a failed Redis invalidation after deactivation does not allow subsequent requests to serve the destination. Redis invalidation is best-effort; PostgreSQL remains authoritative.
+Cache-aside lookups fall back to PostgreSQL when Redis reads or writes fail. Destination entries live for at most five seconds, shortened to the remaining link lifetime when that is sooner. Deactivation invalidates the Redis key after its PostgreSQL transaction commits; if Redis is unavailable, stale state is bounded by the remaining five-second cache TTL.
 
 **Algorithm switch caution:** both limiter algorithms use the same key prefix but different Redis data types. Switching algorithms with live state can cause a Redis type error. Use an isolated development Redis or deliberately clear only the relevant limiter keys; do not flush a shared database.
 
@@ -301,7 +316,8 @@ Cache-aside lookups fall back to PostgreSQL when Redis reads or writes fail. Des
 - Scheduled cleanup removes individual click events older than `ANALYTICS_RETENTION_DAYS` (90 days by default); each link's lifetime `click_count` and `last_clicked_at` remain.
 - Flyway migrations define tables, constraints, and indexes, including a timestamp index for cleanup.
 - Hibernate uses `ddl-auto: validate`; it checks schema compatibility but does not manage migrations.
-- Stats include total clicks and daily counts over the last 30 days. Event-level daily history is limited by the configured retention period.
+- Stats include total clicks and daily counts for a selectable UTC date range (up to 366 days), with CSV export. Event-level daily history is limited by the configured retention period.
+- Redirect analytics contain click counts and timestamps only; referrer and device details are not collected. Client IPs are used transiently in Redis for rate-limit buckets.
 
 Add a new numbered migration for schema changes. Do not edit an already-applied migration for an existing database.
 
@@ -345,7 +361,7 @@ k6 run -e BASE_URL=http://localhost:8080 \
 > [!WARNING]
 > Compose credentials are local-only defaults, and its ports bind to loopback by default. Replace all credentials and configure network access before any non-local deployment.
 
-- A single shared API key protects `/api/v1/**`; there is no user system, key management endpoint, or per-key policy.
+- The bootstrap API key creates owners; owner-scoped keys can be issued and revoked. Newly issued keys are only returned once and their hashes are persisted.
 - Secret comparison uses `MessageDigest.isEqual`; keep secrets outside tracked files and rotate them if exposed.
 - Destination validation accepts only HTTP/HTTPS URLs with a host and rejects URL user-info.
 - Compose publishes all service ports on `127.0.0.1` by default; changing `APP_BIND_ADDRESS` can expose them to other interfaces.
@@ -363,7 +379,7 @@ k6 run -e BASE_URL=http://localhost:8080 \
 | Management endpoint returns `401` | Send `Authorization: Bearer <API_KEY>` and confirm it matches app configuration. |
 | Requests return `429` | Check the limit/window settings and `Retry-After`. |
 | Requests return `503` | Redis is down and `RATE_LIMIT_FAIL_OPEN=false`; restore Redis or intentionally choose fail-open behavior. |
-| A deactivated alias still redirects | The active state is checked against PostgreSQL even on cache hits; inspect application/database errors if this occurs. |
+| A deactivated alias still redirects | Redis invalidation normally follows the deactivation commit; a Redis outage can leave a cached destination valid for at most five seconds. |
 | Grafana has no data | Check `http://localhost:9090/targets` and `/actuator/prometheus`. |
 | Compose reports a port conflict | Stop the conflicting local service or change the host-side port mapping. |
 | Maven is unavailable | The repository has no Maven wrapper; a local Maven build requires Maven to be available. |
@@ -372,13 +388,11 @@ k6 run -e BASE_URL=http://localhost:8080 \
 
 | Current limitation | Possible follow-up |
 |---|---|
-| One shared API key | Add persisted keys, ownership, rotation, and revocation if multiple users are needed. |
 | Trusted proxy configuration | Keep trusted proxy CIDRs narrow and ensure each proxy sanitizes or appends forwarded headers safely. |
 | Click event details are retained for 90 days by default | Adjust `ANALYTICS_RETENTION_DAYS`; lifetime counters remain, while older daily event detail is deleted. |
 | No user-facing management UI | Add a UI separately if useful; Swagger is currently the interactive API explorer. |
-| No configured backup automation | Define and test backup/restore procedures before relying on persistent deployment data. |
 
-These are possible improvements, not features currently implemented.
+These are possible future improvements, not features currently implemented.
 
 ## Repository layout
 
@@ -392,6 +406,8 @@ These are possible improvements, not features currently implemented.
 | `src/main/resources/db/migration` | Flyway SQL migrations |
 | `src/test/java` | Unit and Testcontainers integration tests |
 | `deployments/docker-compose.yml` | Local app, database, cache, and monitoring stack |
+| `deployments/backup-loop.sh` | Scheduled PostgreSQL dump, verification, and retention |
+| `deployments/restore-check.sh` | Restore a backup into an isolated verification database |
 | `deployments/observability` | Prometheus config and Grafana provisioning |
 | `tests/load/k6.js` | Optional k6 script |
 | `assets` | Self-hosted README visuals |

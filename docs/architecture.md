@@ -10,8 +10,8 @@ These notes describe the current implementation for the project owner. They are 
 | Link service | Validate destinations and aliases, apply expiry/deactivation rules, resolve redirects, and record clicks |
 | PostgreSQL | Authoritative link state, lifetime click counters, and individual click events |
 | Redis | Cache destinations and atomically track request windows with Lua scripts |
-| API-key interceptor | Requires the configured Bearer key for `/api/v1/**`; redirects do not require a key |
-| Rate-limit interceptor | Runs before API-key validation and applies a remote-address limit to all routes except health and API documentation |
+| API-key interceptor | Resolves the bootstrap key or owner-scoped hashed API keys for `/api/v1/**`; redirects do not require a key |
+| Rate-limit interceptor | Applies separate remote-address limits to management routes and redirects, with an optional additional key bucket |
 | Actuator / Micrometer | Health probes and application metrics |
 | Prometheus / Grafana | Scrape the application metrics and display the provisioned dashboard |
 
@@ -19,8 +19,8 @@ These notes describe the current implementation for the project owner. They are 
 
 ### Management operations
 
-1. The rate-limit interceptor checks the client address in Redis.
-2. The API-key interceptor validates `Authorization: Bearer <API_KEY>`.
+1. The rate-limit interceptor checks the management client-address bucket, including for invalid-key requests.
+2. The API-key interceptor resolves `Authorization: Bearer <key>` to an owner and key identity, then checks the key bucket when configured.
 3. Spring validates the request DTO; the service validates URL syntax, alias rules, and expiration.
 4. PostgreSQL stores the link. The database primary key and alias constraint are the final uniqueness check.
 5. Link metadata is returned with the configured `PUBLIC_BASE_URL`.
@@ -32,15 +32,22 @@ These notes describe the current implementation for the project owner. They are 
 3. A successful redirect inserts a `link_clicks` row and updates the link's lifetime counter and last-click timestamp.
 4. The controller responds with `302 Found`, a `Location` header, and `Cache-Control: no-store` so clients revisit the service and redirects are not cached permanently.
 
-The cache holds the destination and optional expiry, not a complete link record. Cache hits verify active and expiry state against PostgreSQL before returning the destination. Cache invalidation on deactivation is still attempted; if Redis is unavailable, the stale entry can remain until its TTL expires (up to 24 hours), but it is not served after the database update becomes visible.
+The cache holds the destination and optional expiry, not a complete link record. Entries use a versioned key namespace and are limited to five seconds (or the remaining link lifetime, if shorter), avoiding a PostgreSQL state lookup on each cache hit and ignoring pre-upgrade entries. Deactivation invalidates Redis after the database transaction commits; if invalidation fails, cached state can be stale only until the five-second TTL expires.
 
 ## Data model
 
 ```mermaid
 erDiagram
+    LINK_OWNERS ||--o{ SHORT_LINKS : owns
+    LINK_OWNERS ||--o{ API_KEYS : authenticates
     SHORT_LINKS ||--o{ LINK_CLICKS : records
+    LINK_OWNERS {
+        varchar id PK
+        varchar name
+    }
     SHORT_LINKS {
         varchar alias PK
+        varchar owner_id FK
         varchar original_url
         timestamptz created_at
         timestamptz expires_at
@@ -53,9 +60,15 @@ erDiagram
         varchar alias FK
         timestamptz clicked_at
     }
+    API_KEYS {
+        varchar id PK
+        varchar owner_id FK
+        varchar key_hash
+        boolean active
+    }
 ```
 
-`short_links.alias` is the primary key. Deactivation is a soft state change, so aliases remain reserved. Click events have a foreign key to their short link. A scheduled cleanup deletes event rows older than the configured retention period (90 days by default); this preserves the lifetime aggregate on each short-link row but limits historical daily detail to the retained events.
+`short_links.alias` is the primary key. Deactivation is a soft state change, so aliases remain reserved. Every link belongs to one owner; each API key is owner-scoped and stores only a hash. Click events have a foreign key to their short link. A scheduled cleanup deletes event rows older than the configured retention period (90 days by default); this preserves the lifetime aggregate on each short-link row but limits historical daily detail to the retained events.
 
 ### Schema ownership
 
@@ -71,13 +84,15 @@ erDiagram
 | Fixed window | String counter with expiry, updated with `INCR`/`PEXPIRE` in Lua | Efficient; a burst can straddle two fixed-window boundaries |
 | Sliding window | Sorted set of timestamped requests; old entries are pruned and new ones added in Lua | More precise rolling limit; uses more Redis memory and per-request set work |
 
-Both use keys in the `rate-limit:<resolved-client-address>` namespace. By default, the socket remote address is used. Forwarded IPs are parsed only when the socket peer is in `RATE_LIMIT_TRUSTED_PROXIES`; the `X-Forwarded-For` chain is traversed from right to left through configured trusted proxies to find the first untrusted address. Invalid chains fall back to the socket peer. The key does not include the algorithm. Changing algorithms while state is live can produce a Redis `WRONGTYPE` error because one algorithm uses strings and the other sorted sets. Plan a controlled limiter-key cleanup or use a fresh Redis database when switching algorithms; do not flush a shared Redis database.
+Both use keys scoped by request kind and resolved client address; an enabled per-key quota uses a separate key identity bucket. By default, the socket remote address is used. Forwarded IPs are parsed only when the socket peer is in `RATE_LIMIT_TRUSTED_PROXIES`; the `X-Forwarded-For` chain is traversed from right to left through configured trusted proxies to find the first untrusted address. Invalid chains fall back to the socket peer. The algorithm is not included in bucket keys. Changing algorithms while state is live can produce a Redis `WRONGTYPE` error because one algorithm uses strings and the other sorted sets. Plan a controlled limiter-key cleanup or use a fresh Redis database when switching algorithms; do not flush a shared Redis database.
 
 ## Design choices and known consistency limits
 
 - PostgreSQL remains the durable source of truth; Redis cache failures fall back to PostgreSQL.
 - Rate limiting defaults to fail-open. Set `RATE_LIMIT_FAIL_OPEN=false` to reject requests with `503` when Redis cannot enforce a limit.
 - Request identity uses the socket remote address unless that peer is an explicitly trusted proxy; forwarded headers from any other peer are ignored.
-- Individual click events are pruned on the configured daily schedule; lifetime click counts remain on each link.
-- One shared API key protects management routes. There is no account system or per-key policy.
+- Individual click events are pruned on the configured daily schedule; lifetime click counts remain on each link. Click analytics collect no referrer, device, or visitor IP data; rate limiting uses short-lived client-IP buckets in Redis.
+- The bootstrap key creates owners. Owner-scoped keys are stored as hashes, returned only at issuance, and can be individually revoked. Per-key rate limiting is optional.
+- Idempotency keys are owner-scoped and retained for 24 hours. Bulk creation is capped at 100 and runs in one transaction.
+- Compose runs a PostgreSQL backup container that verifies each custom-format dump and prunes old files. Restores should first be checked against a separate database.
 - The local Compose stack binds its ports to loopback and uses explicit local-only credentials; it remains a development convenience, not a hardened public deployment.
