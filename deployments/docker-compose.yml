@@ -39,7 +39,9 @@ services:
       ANALYTICS_RETENTION_DAYS: ${ANALYTICS_RETENTION_DAYS:-90}
       ANALYTICS_RETENTION_CRON: ${ANALYTICS_RETENTION_CRON:-0 15 3 * * *}
       RATE_LIMIT_ALGORITHM: ${RATE_LIMIT_ALGORITHM:-fixed-window}
-      RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-100}
+      RATE_LIMIT_MANAGEMENT_MAX_REQUESTS: ${RATE_LIMIT_MANAGEMENT_MAX_REQUESTS:-100}
+      RATE_LIMIT_REDIRECT_MAX_REQUESTS: ${RATE_LIMIT_REDIRECT_MAX_REQUESTS:-1000}
+      RATE_LIMIT_API_KEY_MAX_REQUESTS: ${RATE_LIMIT_API_KEY_MAX_REQUESTS:-0}
       RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
       RATE_LIMIT_FAIL_OPEN: ${RATE_LIMIT_FAIL_OPEN:-true}
       RATE_LIMIT_TRUSTED_PROXIES: ${RATE_LIMIT_TRUSTED_PROXIES:-}
@@ -50,6 +52,24 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  postgres-backup:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: postgres
+      PGDATABASE: shortener
+      PGUSER: shortener
+      PGPASSWORD: ${DATABASE_PASSWORD:-local-only-change-before-deployment}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    command: ["sh", "/usr/local/bin/backup-loop.sh"]
+    volumes:
+      - ./backup-loop.sh:/usr/local/bin/backup-loop.sh:ro
+      - postgres-backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
 
   prometheus:
     image: prom/prometheus:v2.55.1
@@ -81,5 +101,6 @@ services:
 
 volumes:
   postgres-data:
+  postgres-backups:
   prometheus-data:
   grafana-data:
