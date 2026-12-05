@@ -93,26 +93,38 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         int limit = scope.equals("management") ? managementLimit : redirectLimit;
         String client = clientIpResolver.resolve(request);
         try {
-            if (!checkBucket("rate-limit:" + scope + ":ip:" + client, limit, response, scope)) {
-                return false;
-            }
-            Object value = request.getAttribute(ApiKeyPrincipal.REQUEST_ATTRIBUTE);
-            if (scope.equals("management") && apiKeyLimit > 0 && value instanceof ApiKeyPrincipal principal) {
-                return checkBucket("rate-limit:api-key:" + principal.keyId(), apiKeyLimit, response, "api-key");
-            }
-            return true;
+            return checkBucket("rate-limit:" + scope + ":ip:" + client, limit, response, scope);
         } catch (DataAccessException exception) {
-            log.warn("Redis rate limiter unavailable; configured fail-open={}", failOpen, exception);
-            if (failOpen) {
-                response.setHeader("X-RateLimit-Limit", Integer.toString(limit));
-                response.setHeader("X-RateLimit-Remaining", "unavailable");
-                return true;
-            }
-            response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
-            response.setContentType("application/problem+json");
-            response.getWriter().write("{\"title\":\"Rate limiter unavailable\",\"status\":503,\"detail\":\"Request could not be checked against the rate limit\"}");
-            return false;
+            return handleRedisFailure(response, limit, exception);
         }
+    }
+
+    public boolean checkApiKey(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        Object value = request.getAttribute(ApiKeyPrincipal.REQUEST_ATTRIBUTE);
+        if (apiKeyLimit == 0 || !(value instanceof ApiKeyPrincipal principal)) {
+            return true;
+        }
+        try {
+            return checkBucket("rate-limit:api-key:" + principal.keyId(), apiKeyLimit, response, "api-key");
+        } catch (DataAccessException exception) {
+            return handleRedisFailure(response, apiKeyLimit, exception);
+        }
+    }
+
+    private boolean handleRedisFailure(
+            HttpServletResponse response,
+            int limit,
+            DataAccessException exception) throws IOException {
+        log.warn("Redis rate limiter unavailable; configured fail-open={}", failOpen, exception);
+        if (failOpen) {
+            response.setHeader("X-RateLimit-Limit", Integer.toString(limit));
+            response.setHeader("X-RateLimit-Remaining", "unavailable");
+            return true;
+        }
+        response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        response.setContentType("application/problem+json");
+        response.getWriter().write("{\"title\":\"Rate limiter unavailable\",\"status\":503,\"detail\":\"Request could not be checked against the rate limit\"}");
+        return false;
     }
 
     private boolean checkBucket(String key, int limit, HttpServletResponse response, String scope) throws IOException {

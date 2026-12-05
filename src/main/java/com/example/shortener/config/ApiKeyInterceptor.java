@@ -20,13 +20,18 @@ public class ApiKeyInterceptor implements HandlerInterceptor {
     public static final String DEFAULT_OWNER_ID = "00000000-0000-0000-0000-000000000001";
     private final byte[] expectedKey;
     private final ApiKeyRepository apiKeys;
+    private final RateLimitInterceptor rateLimiter;
 
-    public ApiKeyInterceptor(@Value("${app.api-key}") String expectedKey, ApiKeyRepository apiKeys) {
+    public ApiKeyInterceptor(
+            @Value("${app.api-key}") String expectedKey,
+            ApiKeyRepository apiKeys,
+            RateLimitInterceptor rateLimiter) {
         if (expectedKey == null || expectedKey.isBlank()) {
             throw new IllegalArgumentException("API_KEY must not be blank");
         }
         this.expectedKey = expectedKey.getBytes(StandardCharsets.UTF_8);
         this.apiKeys = apiKeys;
+        this.rateLimiter = rateLimiter;
     }
 
     @Override
@@ -38,14 +43,14 @@ public class ApiKeyInterceptor implements HandlerInterceptor {
         if (MessageDigest.isEqual(expectedKey, provided.getBytes(StandardCharsets.UTF_8))) {
             request.setAttribute(ApiKeyPrincipal.REQUEST_ATTRIBUTE,
                     new ApiKeyPrincipal(DEFAULT_OWNER_ID, "bootstrap", true));
-            return true;
+            return rateLimiter.checkApiKey(request, response);
         }
         if (!provided.isBlank()) {
             ApiKey key = apiKeys.findByKeyHashAndActiveTrue(hash(provided)).orElse(null);
             if (key != null) {
                 request.setAttribute(ApiKeyPrincipal.REQUEST_ATTRIBUTE,
                         new ApiKeyPrincipal(key.getOwnerId(), key.getId(), false));
-                return true;
+                return rateLimiter.checkApiKey(request, response);
             }
         }
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);

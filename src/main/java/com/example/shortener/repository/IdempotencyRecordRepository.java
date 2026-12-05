@@ -15,7 +15,9 @@ public interface IdempotencyRecordRepository
     @Query(value = """
             insert into link_idempotency (owner_id, idempotency_key, request_hash)
             values (:ownerId, :key, :requestHash)
-            on conflict (owner_id, idempotency_key) do nothing
+            on conflict (owner_id, idempotency_key) do update
+            set request_hash = excluded.request_hash, alias = null, created_at = now()
+            where link_idempotency.created_at < now() - interval '24 hours'
             """, nativeQuery = true)
     int insertIfAbsent(
             @Param("ownerId") String ownerId,
