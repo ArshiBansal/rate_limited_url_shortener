@@ -26,6 +26,8 @@ public final class LinkResponses {
             String alias,
             long totalClicks,
             Instant lastClickedAt,
+            LocalDate from,
+            LocalDate to,
             List<DailyClicks> clicksByDay) {
     }
 }

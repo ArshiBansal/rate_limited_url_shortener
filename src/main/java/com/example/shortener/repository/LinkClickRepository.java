@@ -30,6 +30,18 @@ public interface LinkClickRepository extends JpaRepository<LinkClick, Long> {
             """, nativeQuery = true)
     List<DailyClickCount> findDailyClicks(@Param("alias") String alias, @Param("from") Instant from);
 
+    @Query(value = """
+            select cast(clicked_at as date) as day, count(*) as clicks
+            from link_clicks
+            where alias = :alias and clicked_at >= :from and clicked_at < :until
+            group by cast(clicked_at as date)
+            order by day
+            """, nativeQuery = true)
+    List<DailyClickCount> findDailyClicksBetween(
+            @Param("alias") String alias,
+            @Param("from") Instant from,
+            @Param("until") Instant until);
+
     interface DailyClickCount {
         LocalDate getDay();
 

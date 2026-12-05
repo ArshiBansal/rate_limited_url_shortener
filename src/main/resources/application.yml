@@ -54,7 +54,9 @@ app:
     retention-cron: ${ANALYTICS_RETENTION_CRON:0 15 3 * * *}
   rate-limit:
     algorithm: ${RATE_LIMIT_ALGORITHM:fixed-window}
-    max-requests: ${RATE_LIMIT_MAX_REQUESTS:100}
+    management-max-requests: ${RATE_LIMIT_MANAGEMENT_MAX_REQUESTS:${RATE_LIMIT_MAX_REQUESTS:100}}
+    redirect-max-requests: ${RATE_LIMIT_REDIRECT_MAX_REQUESTS:1000}
+    api-key-max-requests: ${RATE_LIMIT_API_KEY_MAX_REQUESTS:0}
     window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
     fail-open: ${RATE_LIMIT_FAIL_OPEN:true}
     trusted-proxies: ${RATE_LIMIT_TRUSTED_PROXIES:}

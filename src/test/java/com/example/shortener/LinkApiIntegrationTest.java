@@ -1,5 +1,7 @@
 package com.example.shortener;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -47,6 +49,9 @@ class LinkApiIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @Test
     void createsRedirectsAndRecordsAnalytics() throws Exception {
         String alias = "it-" + UUID.randomUUID().toString().substring(0, 8);
@@ -80,5 +85,94 @@ class LinkApiIntegrationTest {
     void protectsLinkManagementEndpointsWithApiKey() throws Exception {
         mockMvc.perform(get("/api/v1/links"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void ownerKeysAreIsolatedAndCanBeRotated() throws Exception {
+        String ownerResponse = mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"integration-owner\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode owner = objectMapper.readTree(ownerResponse);
+        String originalKey = owner.get("apiKey").asText();
+        String ownerId = owner.get("ownerId").asText();
+        String alias = "own-" + UUID.randomUUID().toString().substring(0, 8);
+
+        mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + originalKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"originalUrl":"https://example.com/owned","customAlias":"%s"}
+                                """.formatted(alias)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/links/" + alias).header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/links/" + alias).header("Authorization", "Bearer " + originalKey))
+                .andExpect(status().isOk());
+
+        String newKeyResponse = mockMvc.perform(post("/api/v1/keys")
+                        .header("Authorization", "Bearer " + originalKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"rotated\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode replacement = objectMapper.readTree(newKeyResponse);
+        String replacementKey = replacement.get("apiKey").asText();
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
+                        "/api/v1/keys/" + owner.get("keyId").asText())
+                        .header("Authorization", "Bearer " + replacementKey))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/links").header("Authorization", "Bearer " + originalKey))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/links").header("Authorization", "Bearer " + replacementKey))
+                .andExpect(status().isOk());
+
+        org.junit.jupiter.api.Assertions.assertFalse(ownerId.isBlank());
+    }
+
+    @Test
+    void idempotentAndBulkCreationWorkThroughTheApi() throws Exception {
+        String idempotencyKey = "api-" + UUID.randomUUID();
+        String request = "{\"originalUrl\":\"https://example.com/retry\"}";
+
+        String first = mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String alias = objectMapper.readTree(first).get("alias").asText();
+
+        mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.alias").value(alias));
+
+        mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"originalUrl\":\"https://example.com/different\"}"))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(post("/api/v1/links/bulk")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"links":[
+                                  {"originalUrl":"https://example.com/bulk-a"},
+                                  {"originalUrl":"https://example.com/bulk-b"}
+                                ]}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.length()").value(2));
     }
 }

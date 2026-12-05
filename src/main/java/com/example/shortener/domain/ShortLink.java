@@ -20,6 +20,9 @@ public class ShortLink {
     @Column(name = "original_url", length = ORIGINAL_URL_MAX_LENGTH, nullable = false)
     private String originalUrl;
 
+    @Column(name = "owner_id", length = 36, nullable = false, updatable = false)
+    private String ownerId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -39,9 +42,14 @@ public class ShortLink {
     }
 
     public ShortLink(String alias, String originalUrl, Instant expiresAt) {
+        this(alias, originalUrl, expiresAt, "00000000-0000-0000-0000-000000000001");
+    }
+
+    public ShortLink(String alias, String originalUrl, Instant expiresAt, String ownerId) {
         this.alias = alias;
         this.originalUrl = originalUrl;
         this.expiresAt = expiresAt;
+        this.ownerId = ownerId;
         this.active = true;
     }
 
@@ -58,6 +66,10 @@ public class ShortLink {
 
     public String getOriginalUrl() {
         return originalUrl;
+    }
+
+    public String getOwnerId() {
+        return ownerId;
     }
 
     public Instant getCreatedAt() {

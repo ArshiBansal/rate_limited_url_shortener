@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -42,51 +43,62 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             """;
 
     private final StringRedisTemplate redis;
-    private final int limit;
+    private final int managementLimit;
+    private final int redirectLimit;
+    private final int apiKeyLimit;
     private final long windowMillis;
     private final boolean failOpen;
     private final String algorithm;
     private final TrustedProxyClientIpResolver clientIpResolver;
 
+    @Autowired
     public RateLimitInterceptor(
             StringRedisTemplate redis,
-            @Value("${app.rate-limit.max-requests:100}") int limit,
+            @Value("${app.rate-limit.management-max-requests:${app.rate-limit.max-requests:100}}") int managementLimit,
+            @Value("${app.rate-limit.redirect-max-requests:1000}") int redirectLimit,
+            @Value("${app.rate-limit.api-key-max-requests:0}") int apiKeyLimit,
             @Value("${app.rate-limit.window-seconds:60}") long windowSeconds,
             @Value("${app.rate-limit.algorithm:fixed-window}") String algorithm,
             @Value("${app.rate-limit.fail-open:true}") boolean failOpen,
             @Value("${app.rate-limit.trusted-proxies:}") String trustedProxies) {
-        if (limit < 1 || windowSeconds < 1) {
-            throw new IllegalArgumentException("Rate-limit count and window must be positive");
+        if (managementLimit < 1 || redirectLimit < 1 || apiKeyLimit < 0 || windowSeconds < 1) {
+            throw new IllegalArgumentException("Rate-limit counts and window must be positive (API key limit may be zero)");
         }
         if (!algorithm.equals("fixed-window") && !algorithm.equals("sliding-window")) {
             throw new IllegalArgumentException("Rate-limit algorithm must be fixed-window or sliding-window");
         }
         this.redis = redis;
-        this.limit = limit;
+        this.managementLimit = managementLimit;
+        this.redirectLimit = redirectLimit;
+        this.apiKeyLimit = apiKeyLimit;
         this.windowMillis = Math.multiplyExact(windowSeconds, 1000);
         this.algorithm = algorithm;
         this.failOpen = failOpen;
         this.clientIpResolver = new TrustedProxyClientIpResolver(trustedProxies);
     }
 
+    public RateLimitInterceptor(
+            StringRedisTemplate redis,
+            int limit,
+            long windowSeconds,
+            String algorithm,
+            boolean failOpen,
+            String trustedProxies) {
+        this(redis, limit, limit, 0, windowSeconds, algorithm, failOpen, trustedProxies);
+    }
+
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
-        String principal = clientIpResolver.resolve(request);
-        String key = "rate-limit:" + principal;
+        String scope = request.getRequestURI().startsWith("/api/v1/") ? "management" : "redirect";
+        int limit = scope.equals("management") ? managementLimit : redirectLimit;
+        String client = clientIpResolver.resolve(request);
         try {
-            List<?> result = execute(key);
-            if (result == null || result.size() < 2) {
-                throw new DataAccessResourceFailureException("Redis rate-limit script returned an invalid result");
-            }
-            long count = ((Number) result.get(0)).longValue();
-            long ttl = Math.max(1, ((Number) result.get(1)).longValue());
-            long remaining = Math.max(0, limit - count);
-            response.setHeader("X-RateLimit-Limit", Integer.toString(limit));
-            response.setHeader("X-RateLimit-Remaining", Long.toString(remaining));
-            response.setHeader("X-RateLimit-Reset", Long.toString(Instant.now().plusMillis(ttl).getEpochSecond()));
-            if (count > limit) {
-                reject(response, ttl);
+            if (!checkBucket("rate-limit:" + scope + ":ip:" + client, limit, response, scope)) {
                 return false;
+            }
+            Object value = request.getAttribute(ApiKeyPrincipal.REQUEST_ATTRIBUTE);
+            if (scope.equals("management") && apiKeyLimit > 0 && value instanceof ApiKeyPrincipal principal) {
+                return checkBucket("rate-limit:api-key:" + principal.keyId(), apiKeyLimit, response, "api-key");
             }
             return true;
         } catch (DataAccessException exception) {
@@ -103,7 +115,25 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         }
     }
 
-    private List<?> execute(String key) {
+    private boolean checkBucket(String key, int limit, HttpServletResponse response, String scope) throws IOException {
+        List<?> result = execute(key, limit);
+        if (result == null || result.size() < 2) {
+            throw new DataAccessResourceFailureException("Redis rate-limit script returned an invalid result");
+        }
+        long count = ((Number) result.get(0)).longValue();
+        long ttl = Math.max(1, ((Number) result.get(1)).longValue());
+        response.setHeader("X-RateLimit-Limit", Integer.toString(limit));
+        response.setHeader("X-RateLimit-Remaining", Long.toString(Math.max(0, limit - count)));
+        response.setHeader("X-RateLimit-Reset", Long.toString(Instant.now().plusMillis(ttl).getEpochSecond()));
+        response.setHeader("X-RateLimit-Scope", scope);
+        if (count > limit) {
+            reject(response, ttl);
+            return false;
+        }
+        return true;
+    }
+
+    private List<?> execute(String key, int limit) {
         if (algorithm.equals("fixed-window")) {
             DefaultRedisScript<List> script = new DefaultRedisScript<>(FIXED_WINDOW_SCRIPT, List.class);
             return redis.execute(script, List.of(key), Long.toString(windowMillis));
