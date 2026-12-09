@@ -38,15 +38,15 @@ The dashboard is provisioned from `deployments/observability/grafana`. It charts
 
 | Failure | Current response |
 |---|---|
+| Redis unavailable during rate-limit check, `RATE_LIMIT_FAIL_OPEN=false` (default) | Request receives `503 Service Unavailable`. |
 | Redis unavailable during rate-limit check, `RATE_LIMIT_FAIL_OPEN=true` | Request continues without an enforced limit; a warning is logged and remaining quota is reported as `unavailable`. |
-| Redis unavailable during rate-limit check, `RATE_LIMIT_FAIL_OPEN=false` | Request receives `503 Service Unavailable`. |
 | Redis unavailable during cache read/write | Service falls back to PostgreSQL and logs the cache failure. |
 | Redis unavailable during deactivation invalidation | PostgreSQL remains authoritative; stale cache state can be served only until the five-second maximum TTL. The failed invalidation is logged. |
 | PostgreSQL unavailable | Persistent link lookups, writes, and analytics cannot be served; the app returns `503`, increments `shortener_database_failures_total`, and logs app/database errors. |
 | Redis unavailable during cache or rate-limit operations | Cache/rate-limit failure counters increment by a bounded operation label; rate-limit response still follows `RATE_LIMIT_FAIL_OPEN`. |
 | Prometheus cannot scrape the API | Check the app health, Compose network, target URL, and `/actuator/prometheus`. |
 
-Use the fail-open setting deliberately: it favors availability over enforcing a request cap during Redis outages. Fail-closed favors request control but makes Redis availability part of the request path.
+Use the fail-open setting deliberately: it favors availability over enforcing a request cap during Redis outages. The default fail-closed policy favors request control but makes Redis availability part of the request path.
 
 ## Data safety and recovery
 

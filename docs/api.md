@@ -36,8 +36,10 @@ The rate-limit interceptor applies separate client-IP limits to management reque
 | `DELETE` | `/api/v1/keys/{keyId}` | `204 No Content` | Revoke a key belonging to the current owner |
 | `GET` | `/api/v1/keys` | `200 OK` | List key metadata, scopes, expiry, and last-used time |
 | `GET` | `/api/v1/keys/audit` | `200 OK` | List key creation and revocation events |
-| `POST` | `/abuse/reports` | `202 Accepted` | Report a destination; immediately disables the link |
+| `POST` | `/abuse/reports` | `202 Accepted` | Submit a pending report for administrator review; link state is unchanged |
 | `GET` | `/api/v1/admin/abuse-reports` | `200 OK` | Bootstrap administrator lists abuse reports |
+| `POST` | `/api/v1/admin/abuse-reports/{reportId}/disable` | `204 No Content` | Administrator disables a reported link and resolves pending reports |
+| `POST` | `/api/v1/admin/abuse-reports/{reportId}/dismiss` | `204 No Content` | Administrator dismisses a report and restores a link disabled for abuse |
 | `POST` | `/api/v1/admin/abuse-reports/{reportId}/reactivate` | `204 No Content` | Bootstrap administrator reactivates a reported link |
 | `GET` | `/{alias}` | `302 Found` | Temporary public redirect; records a click |
 
@@ -123,7 +125,7 @@ curl -X POST http://localhost:8080/abuse/reports \
   -d '{"alias":"launch-2026","reason":"The destination is a phishing page"}'
 ```
 
-The report is stored and the link is disabled immediately. The service does not store a reporter IP address or contact details. Report reasons are retained for audit until manually removed, so include only the information needed to identify the abuse. Reports are subject to the configured per-IP public request limit. The bootstrap administrator can review the paginated report list at `GET /api/v1/admin/abuse-reports` and reactivate with `POST /api/v1/admin/abuse-reports/{reportId}/reactivate`; an owner with `links:write` can reactivate their own reported link using `POST /api/v1/links/{alias}/reactivate`. Reactivation is available only for abuse-disabled links and does not override link expiry.
+The report is stored as `PENDING`; submitting it does not change the link's active state. The service does not store a reporter IP address or contact details. Report reasons are retained for audit until manually removed, so include only the information needed to identify the abuse. Reports are subject to the configured per-IP public request limit. The bootstrap administrator can review the paginated report list at `GET /api/v1/admin/abuse-reports`, disable a reported link with `POST /api/v1/admin/abuse-reports/{reportId}/disable`, dismiss with `POST /api/v1/admin/abuse-reports/{reportId}/dismiss`, or reactivate an abuse-disabled link with `POST /api/v1/admin/abuse-reports/{reportId}/reactivate`. Each decision resolves pending reports for that alias and records the resolution and administrator key ID. Dismissal restores a link only when it was disabled for abuse; an owner with `links:write` can reactivate their own abuse-disabled link using `POST /api/v1/links/{alias}/reactivate`. Reactivation is available only for abuse-disabled links and does not override link expiry.
 
 ## Errors and rate-limit headers
 

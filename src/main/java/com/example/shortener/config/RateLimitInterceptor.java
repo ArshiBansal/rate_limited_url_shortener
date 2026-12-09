@@ -61,7 +61,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             @Value("${app.rate-limit.api-key-max-requests:0}") int apiKeyLimit,
             @Value("${app.rate-limit.window-seconds:60}") long windowSeconds,
             @Value("${app.rate-limit.algorithm:fixed-window}") String algorithm,
-            @Value("${app.rate-limit.fail-open:true}") boolean failOpen,
+            @Value("${app.rate-limit.fail-open:false}") boolean failOpen,
             @Value("${app.rate-limit.trusted-proxies:}") String trustedProxies,
             ShortenerMetrics metrics) {
         if (managementLimit < 1 || redirectLimit < 1 || apiKeyLimit < 0 || windowSeconds < 1) {
