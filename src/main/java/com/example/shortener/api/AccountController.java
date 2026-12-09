@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -21,7 +22,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Instant;
 import java.util.Set;
 
 @RestController
@@ -60,8 +60,8 @@ public class AccountController {
 
     @GetMapping("/keys")
     public ResponseEntity<Page<ApiKeyService.KeyMetadata>> listKeys(
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
             HttpServletRequest servletRequest) {
         ApiKeyPrincipal principal = principal(servletRequest);
         principal.requireScope("keys:manage");
@@ -74,8 +74,8 @@ public class AccountController {
 
     @GetMapping("/keys/audit")
     public ResponseEntity<Page<ApiKeyService.AuditEvent>> auditEvents(
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
-            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
             HttpServletRequest servletRequest) {
         ApiKeyPrincipal principal = principal(servletRequest);
         principal.requireScope("keys:manage");

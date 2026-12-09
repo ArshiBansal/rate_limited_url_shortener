@@ -170,6 +170,9 @@ class LinkApiIntegrationTest {
                         "/api/v1/keys/" + owner.get("keyId").asText())
                         .header("Authorization", "Bearer " + replacementKey))
                 .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/keys/audit").header("Authorization", "Bearer " + replacementKey))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].eventType").value("REVOKED"));
         mockMvc.perform(get("/api/v1/links").header("Authorization", "Bearer " + originalKey))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/links").header("Authorization", "Bearer " + replacementKey))

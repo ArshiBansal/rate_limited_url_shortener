@@ -4,8 +4,10 @@ import com.example.shortener.domain.AbuseReport;
 import com.example.shortener.repository.AbuseReportRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 
@@ -40,7 +42,7 @@ public class AbuseReportService {
     @Transactional
     public void reactivateByAdministrator(Long reportId, String actorKeyId) {
         AbuseReport report = reports.findByIdAndStatus(reportId, "PENDING")
-                .orElseThrow(() -> new LinkNotFoundException("abuse report " + reportId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Abuse report not found"));
         links.reactivateAbuseDisabledByAdmin(report.getAlias());
         resolvePending(report.getAlias(), "ADMIN_REACTIVATED", actorKeyId);
     }

@@ -118,7 +118,7 @@ public class LinkController {
         return ResponseEntity.noContent().build();
     }
 
-    @org.springframework.web.bind.annotation.PostMapping("/{alias}/reactivate")
+    @PostMapping("/{alias}/reactivate")
     public ResponseEntity<Void> reactivate(@PathVariable String alias, HttpServletRequest servletRequest) {
         ApiKeyPrincipal principal = principal(servletRequest);
         principal.requireScope("links:write");
