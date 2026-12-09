@@ -6,11 +6,11 @@ These notes describe the current implementation for the project owner. They are 
 
 | Component | Responsibility |
 |---|---|
-| Spring MVC controllers | Expose management routes under `/api/v1/links` and public redirects at `/{alias}` |
+| Spring MVC controllers | Expose management routes under `/api/v1`, public abuse reports, and redirects at `/{alias}` |
 | Link service | Validate destinations and aliases, apply expiry/deactivation rules, resolve redirects, and record clicks |
 | PostgreSQL | Authoritative link state, lifetime click counters, and individual click events |
 | Redis | Cache destinations and atomically track request windows with Lua scripts |
-| API-key interceptor | Resolves the bootstrap key or owner-scoped hashed API keys for `/api/v1/**`; redirects do not require a key |
+| API-key interceptor | Resolves the bootstrap key or owner-scoped hashed API keys, enforces expiry and scopes, and records last use |
 | Rate-limit interceptor | Applies separate remote-address limits to management routes and redirects, with an optional additional key bucket |
 | Actuator / Micrometer | Health probes and application metrics |
 | Prometheus / Grafana | Scrape the application metrics and display the provisioned dashboard |
@@ -34,6 +34,10 @@ These notes describe the current implementation for the project owner. They are 
 
 The cache holds the destination and optional expiry, not a complete link record. Entries use a versioned key namespace and are limited to five seconds (or the remaining link lifetime, if shorter), avoiding a PostgreSQL state lookup on each cache hit and ignoring pre-upgrade entries. Deactivation invalidates Redis after the database transaction commits; if invalidation fails, cached state can be stale only until the five-second TTL expires.
 
+### Abuse reports
+
+`POST /abuse/reports` is public and passes through the public per-IP rate limiter. The service persists the report and marks the link inactive in one transaction; after commit it invalidates Redis. A bootstrap administrator can list reports and reactivate any abuse-disabled link, while an owner can reactivate their own. Reporter IPs and contact details are not stored.
+
 ## Data model
 
 ```mermaid
@@ -52,6 +56,7 @@ erDiagram
         timestamptz created_at
         timestamptz expires_at
         boolean active
+        boolean abuse_disabled
         bigint click_count
         timestamptz last_clicked_at
     }
@@ -64,11 +69,20 @@ erDiagram
         varchar id PK
         varchar owner_id FK
         varchar key_hash
+        varchar scopes
         boolean active
+        timestamptz expires_at
+        timestamptz last_used_at
     }
+    LINK_OWNERS ||--o{ API_KEY_AUDIT_EVENTS : audits
+    SHORT_LINKS ||--o{ ABUSE_REPORTS : receives
 ```
 
-`short_links.alias` is the primary key. Deactivation is a soft state change, so aliases remain reserved. Every link belongs to one owner; each API key is owner-scoped and stores only a hash. Click events have a foreign key to their short link. A scheduled cleanup deletes event rows older than the configured retention period (90 days by default); this preserves the lifetime aggregate on each short-link row but limits historical daily detail to the retained events.
+`short_links.alias` is the primary key. Deactivation is a soft state change, so aliases remain reserved. Link listing orders by creation time descending and alias ascending to stabilize pagination. Every link belongs to one owner; each API key is owner-scoped and stores only a hash. Persisted keys expire after 90 days, carry explicit scopes, and record last-used time; creation and revocation are audited. Existing keys receive a 90-day rotation window when the migration is applied. The environment bootstrap key remains externally managed.
+
+Click events have a foreign key to their short link. A scheduled cleanup deletes event rows older than the configured retention period (90 days by default); lifetime aggregates otherwise remain. Explicit owner-scoped purge deletes a link's retained click rows and linked idempotency records, resets lifetime clicks and last-click time, and leaves the link/destination and alias reservation intact. Idempotency records expire after 24 hours.
+
+Public abuse reports are persisted for moderation audit. Reporting immediately disables the link; successful owner/admin reactivation resolves pending reports. The report does not collect reporter IP or contact details.
 
 ### Schema ownership
 
@@ -92,7 +106,8 @@ Both use keys scoped by request kind and resolved client address; an enabled per
 - Rate limiting defaults to fail-open. Set `RATE_LIMIT_FAIL_OPEN=false` to reject requests with `503` when Redis cannot enforce a limit.
 - Request identity uses the socket remote address unless that peer is an explicitly trusted proxy; forwarded headers from any other peer are ignored.
 - Individual click events are pruned on the configured daily schedule; lifetime click counts remain on each link. Click analytics collect no referrer, device, or visitor IP data; rate limiting uses short-lived client-IP buckets in Redis.
-- The bootstrap key creates owners. Owner-scoped keys are stored as hashes, returned only at issuance, and can be individually revoked. Per-key rate limiting is optional.
+- The bootstrap key creates owners and can moderate abuse reports across owners. Owner keys are hashes returned only at issuance, expire after 90 days, and receive scoped permissions. Only key lifecycle metadata is listed; secrets are never returned again.
 - Idempotency keys are owner-scoped and retained for 24 hours. Bulk creation is capped at 100 and runs in one transaction.
-- Compose runs a PostgreSQL backup container that verifies each custom-format dump, keeps daily backups for seven days by default, and prunes older files. Restores should first be checked against a separate database.
+- Compose runs a PostgreSQL backup container that verifies each custom-format dump, tracks the last successful restore check, and becomes unhealthy if no verified backup completes within twice the configured interval plus one minute. It keeps daily backups for seven days by default and prunes older files.
+- Database failures and Redis cache/rate-limit failures have counters with fixed operation labels. Redirect latency and 429 responses are observable from bounded Spring HTTP route/status metrics; no alias, key, URL, or client-IP value is used as a metric label.
 - The local Compose stack binds its ports to loopback and uses explicit local-only credentials; it remains a development convenience, not a hardened public deployment.
