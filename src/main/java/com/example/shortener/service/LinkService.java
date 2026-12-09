@@ -222,6 +222,11 @@ public class LinkService {
         invalidateAfterCommit(alias);
     }
 
+    @Transactional(readOnly = true)
+    public void validateAbuseReportTarget(String alias) {
+        links.findById(alias).orElseThrow(() -> new LinkNotFoundException(alias));
+    }
+
     @Transactional
     public void reactivateAbuseDisabled(String ownerId, String alias) {
         ShortLink link = links.findByAliasAndOwnerId(alias, ownerId)
@@ -233,6 +238,17 @@ public class LinkService {
     public void reactivateAbuseDisabledByAdmin(String alias) {
         ShortLink link = links.findById(alias).orElseThrow(() -> new LinkNotFoundException(alias));
         reactivateIfEligible(link, alias);
+    }
+
+    @Transactional
+    public void dismissAbuseReportByAdministrator(String alias) {
+        ShortLink link = links.findById(alias).orElseThrow(() -> new LinkNotFoundException(alias));
+        if (link.isAbuseDisabled()
+                && (link.getExpiresAt() == null || link.getExpiresAt().isAfter(Instant.now()))) {
+            link.reactivateFromAbuse();
+            links.save(link);
+            invalidateAfterCommit(alias);
+        }
     }
 
     @Transactional

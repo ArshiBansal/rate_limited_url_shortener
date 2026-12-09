@@ -45,6 +45,24 @@ public class AbuseModerationController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{reportId}/disable")
+    public ResponseEntity<Void> disable(
+            @PathVariable Long reportId,
+            HttpServletRequest request) {
+        ApiKeyPrincipal principal = requireAdministrator(request);
+        reports.disableByAdministrator(reportId, principal.keyId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{reportId}/dismiss")
+    public ResponseEntity<Void> dismiss(
+            @PathVariable Long reportId,
+            HttpServletRequest request) {
+        ApiKeyPrincipal principal = requireAdministrator(request);
+        reports.dismissByAdministrator(reportId, principal.keyId());
+        return ResponseEntity.noContent().build();
+    }
+
     private ApiKeyPrincipal requireAdministrator(HttpServletRequest request) {
         Object value = request.getAttribute(ApiKeyPrincipal.REQUEST_ATTRIBUTE);
         if (!(value instanceof ApiKeyPrincipal principal) || !principal.administrator()) {

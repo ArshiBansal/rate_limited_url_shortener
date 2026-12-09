@@ -277,7 +277,7 @@ class LinkApiIntegrationTest {
     }
 
     @Test
-    void publicAbuseReportDisablesAndAdministratorCanReactivateAcrossOwners() throws Exception {
+    void publicAbuseReportsWaitForAdministratorReview() throws Exception {
         String ownerResponse = mockMvc.perform(post("/api/v1/users")
                         .header("Authorization", "Bearer " + API_KEY)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -302,19 +302,21 @@ class LinkApiIntegrationTest {
                                 {"alias":"%s","reason":"Malicious destination"}
                                 """.formatted(alias)))
                 .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("PENDING"))
                 .andReturn().getResponse().getContentAsString();
         long reportId = objectMapper.readTree(reportResponse).get("reportId").asLong();
-        mockMvc.perform(get("/" + alias)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/" + alias)).andExpect(status().isFound());
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .post("/api/v1/admin/abuse-reports/" + reportId + "/reactivate")
+                        .post("/api/v1/admin/abuse-reports/" + reportId + "/disable")
                         .header("Authorization", "Bearer " + API_KEY))
                 .andExpect(status().isNoContent());
-        mockMvc.perform(get("/" + alias)).andExpect(status().isFound());
+        mockMvc.perform(get("/" + alias)).andExpect(status().isNotFound());
         mockMvc.perform(get("/api/v1/admin/abuse-reports")
                         .header("Authorization", "Bearer " + API_KEY))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].status").value("RESOLVED"));
+                .andExpect(jsonPath("$.content[0].status").value("RESOLVED"))
+                .andExpect(jsonPath("$.content[0].resolution").value("ADMIN_DISABLED"));
 
         mockMvc.perform(post("/abuse/reports")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -322,11 +324,67 @@ class LinkApiIntegrationTest {
                                 {"alias":"%s","reason":"Second review"}
                                 """.formatted(alias)))
                 .andExpect(status().isAccepted());
+        String secondReportResponse = mockMvc.perform(get("/api/v1/admin/abuse-reports")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].status").value("PENDING"))
+                .andReturn().getResponse().getContentAsString();
+        long secondReportId = objectMapper.readTree(secondReportResponse)
+                .get("content").get(0).get("reportId").asLong();
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .post("/api/v1/links/" + alias + "/reactivate")
-                        .header("Authorization", "Bearer " + ownerKey))
+                        .post("/api/v1/admin/abuse-reports/" + secondReportId + "/reactivate")
+                        .header("Authorization", "Bearer " + API_KEY))
                 .andExpect(status().isNoContent());
         mockMvc.perform(get("/" + alias)).andExpect(status().isFound());
+
+        mockMvc.perform(post("/abuse/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"alias":"%s","reason":"Dismissed review"}
+                                """.formatted(alias)))
+                .andExpect(status().isAccepted());
+        String thirdReportResponse = mockMvc.perform(get("/api/v1/admin/abuse-reports")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long thirdReportId = objectMapper.readTree(thirdReportResponse)
+                .get("content").get(0).get("reportId").asLong();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/admin/abuse-reports/" + thirdReportId + "/dismiss")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/" + alias)).andExpect(status().isFound());
+
+        String ownerAlias = "own-" + UUID.randomUUID().toString().substring(0, 8);
+        mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + ownerKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"originalUrl":"https://example.com/owner-reactivation","customAlias":"%s"}
+                                """.formatted(ownerAlias)))
+                .andExpect(status().isCreated());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/abuse/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"alias":"%s","reason":"Owner reactivation review"}
+                                """.formatted(ownerAlias)))
+                .andExpect(status().isAccepted());
+        String ownerReportResponse = mockMvc.perform(get("/api/v1/admin/abuse-reports")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long ownerReportId = objectMapper.readTree(ownerReportResponse)
+                .get("content").get(0).get("reportId").asLong();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/admin/abuse-reports/" + ownerReportId + "/disable")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/links/" + ownerAlias + "/reactivate")
+                        .header("Authorization", "Bearer " + ownerKey))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/" + ownerAlias)).andExpect(status().isFound());
     }
 
     @Test

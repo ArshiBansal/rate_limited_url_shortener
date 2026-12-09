@@ -23,7 +23,7 @@ public class AbuseReportService {
 
     @Transactional
     public ReportAccepted submit(String alias, String reason) {
-        links.disableForAbuse(alias);
+        links.validateAbuseReportTarget(alias);
         AbuseReport report = reports.saveAndFlush(new AbuseReport(alias, reason.trim()));
         return new ReportAccepted(report.getId(), report.getAlias(), report.getStatus());
     }
@@ -41,10 +41,28 @@ public class AbuseReportService {
 
     @Transactional
     public void reactivateByAdministrator(Long reportId, String actorKeyId) {
-        AbuseReport report = reports.findByIdAndStatus(reportId, "PENDING")
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Abuse report not found"));
+        AbuseReport report = requirePendingReport(reportId);
         links.reactivateAbuseDisabledByAdmin(report.getAlias());
         resolvePending(report.getAlias(), "ADMIN_REACTIVATED", actorKeyId);
+    }
+
+    @Transactional
+    public void disableByAdministrator(Long reportId, String actorKeyId) {
+        AbuseReport report = requirePendingReport(reportId);
+        links.disableForAbuse(report.getAlias());
+        resolvePending(report.getAlias(), "ADMIN_DISABLED", actorKeyId);
+    }
+
+    @Transactional
+    public void dismissByAdministrator(Long reportId, String actorKeyId) {
+        AbuseReport report = requirePendingReport(reportId);
+        links.dismissAbuseReportByAdministrator(report.getAlias());
+        resolvePending(report.getAlias(), "ADMIN_DISMISSED", actorKeyId);
+    }
+
+    private AbuseReport requirePendingReport(Long reportId) {
+        return reports.findByIdAndStatus(reportId, "PENDING")
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Abuse report not found"));
     }
 
     private void resolvePending(String alias, String resolution, String actorKeyId) {
