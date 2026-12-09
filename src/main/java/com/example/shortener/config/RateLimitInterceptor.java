@@ -2,6 +2,7 @@ package com.example.shortener.config;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +51,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private final boolean failOpen;
     private final String algorithm;
     private final TrustedProxyClientIpResolver clientIpResolver;
+    private final ShortenerMetrics metrics;
 
     @Autowired
     public RateLimitInterceptor(
@@ -60,7 +62,8 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             @Value("${app.rate-limit.window-seconds:60}") long windowSeconds,
             @Value("${app.rate-limit.algorithm:fixed-window}") String algorithm,
             @Value("${app.rate-limit.fail-open:true}") boolean failOpen,
-            @Value("${app.rate-limit.trusted-proxies:}") String trustedProxies) {
+            @Value("${app.rate-limit.trusted-proxies:}") String trustedProxies,
+            ShortenerMetrics metrics) {
         if (managementLimit < 1 || redirectLimit < 1 || apiKeyLimit < 0 || windowSeconds < 1) {
             throw new IllegalArgumentException("Rate-limit counts and window must be positive (API key limit may be zero)");
         }
@@ -75,6 +78,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         this.algorithm = algorithm;
         this.failOpen = failOpen;
         this.clientIpResolver = new TrustedProxyClientIpResolver(trustedProxies);
+        this.metrics = metrics;
     }
 
     public RateLimitInterceptor(
@@ -84,7 +88,21 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             String algorithm,
             boolean failOpen,
             String trustedProxies) {
-        this(redis, limit, limit, 0, windowSeconds, algorithm, failOpen, trustedProxies);
+        this(redis, limit, limit, 0, windowSeconds, algorithm, failOpen, trustedProxies,
+                new ShortenerMetrics(new SimpleMeterRegistry()));
+    }
+
+    public RateLimitInterceptor(
+            StringRedisTemplate redis,
+            int managementLimit,
+            int redirectLimit,
+            int apiKeyLimit,
+            long windowSeconds,
+            String algorithm,
+            boolean failOpen,
+            String trustedProxies) {
+        this(redis, managementLimit, redirectLimit, apiKeyLimit, windowSeconds, algorithm, failOpen, trustedProxies,
+                new ShortenerMetrics(new SimpleMeterRegistry()));
     }
 
     @Override
@@ -95,6 +113,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         try {
             return checkBucket("rate-limit:" + scope + ":ip:" + client, limit, response, scope);
         } catch (DataAccessException exception) {
+            metrics.redisFailure(ShortenerMetrics.RedisOperation.RATE_LIMIT);
             return handleRedisFailure(response, limit, exception);
         }
     }
@@ -107,6 +126,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         try {
             return checkBucket("rate-limit:api-key:" + principal.keyId(), apiKeyLimit, response, "api-key");
         } catch (DataAccessException exception) {
+            metrics.redisFailure(ShortenerMetrics.RedisOperation.RATE_LIMIT);
             return handleRedisFailure(response, apiKeyLimit, exception);
         }
     }

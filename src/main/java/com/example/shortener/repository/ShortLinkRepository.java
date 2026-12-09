@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 
 public interface ShortLinkRepository extends JpaRepository<ShortLink, String> {
-    Page<ShortLink> findAllByOwnerIdOrderByCreatedAtDesc(String ownerId, Pageable pageable);
+    Page<ShortLink> findAllByOwnerId(String ownerId, Pageable pageable);
 
     java.util.Optional<ShortLink> findByAliasAndOwnerId(String alias, String ownerId);
 

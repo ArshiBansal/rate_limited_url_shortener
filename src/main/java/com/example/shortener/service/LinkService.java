@@ -2,6 +2,8 @@ package com.example.shortener.service;
 
 import com.example.shortener.api.LinkRequests;
 import com.example.shortener.api.LinkResponses;
+import com.example.shortener.config.ShortenerMetrics;
+import com.example.shortener.config.ShortenerMetrics.RedisOperation;
 import com.example.shortener.domain.ShortLink;
 import com.example.shortener.domain.IdempotencyRecord;
 import com.example.shortener.repository.IdempotencyRecordRepository;
@@ -13,6 +15,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -54,6 +57,7 @@ public class LinkService {
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final String publicBaseUrl;
+    private final ShortenerMetrics metrics;
 
     @Autowired
     public LinkService(
@@ -62,13 +66,26 @@ public class LinkService {
             IdempotencyRecordRepository idempotencyRecords,
             StringRedisTemplate redis,
             ObjectMapper objectMapper,
-            @Value("${app.public-base-url:http://localhost:8080}") String publicBaseUrl) {
+            @Value("${app.public-base-url:http://localhost:8080}") String publicBaseUrl,
+            ShortenerMetrics metrics) {
         this.links = links;
         this.clicks = clicks;
         this.idempotencyRecords = idempotencyRecords;
         this.redis = redis;
         this.objectMapper = objectMapper;
         this.publicBaseUrl = publicBaseUrl.replaceAll("/+$", "");
+        this.metrics = metrics;
+    }
+
+    public LinkService(
+            ShortLinkRepository links,
+            LinkClickRepository clicks,
+            IdempotencyRecordRepository idempotencyRecords,
+            StringRedisTemplate redis,
+            ObjectMapper objectMapper,
+            String publicBaseUrl) {
+        this(links, clicks, idempotencyRecords, redis, objectMapper, publicBaseUrl,
+                new ShortenerMetrics(new SimpleMeterRegistry()));
     }
 
     public LinkService(
@@ -150,7 +167,7 @@ public class LinkService {
 
     @Transactional(readOnly = true)
     public Page<LinkResponses.Link> list(String ownerId, Pageable pageable) {
-        return links.findAllByOwnerIdOrderByCreatedAtDesc(ownerId, pageable).map(this::toResponse);
+        return links.findAllByOwnerId(ownerId, pageable).map(this::toResponse);
     }
 
     @Transactional(readOnly = true)
@@ -183,6 +200,39 @@ public class LinkService {
         } else {
             invalidateCache(alias);
         }
+    }
+
+    @Transactional
+    public void purgeData(String ownerId, String alias) {
+        ShortLink link = links.findByAliasAndOwnerId(alias, ownerId)
+                .orElseThrow(() -> new LinkNotFoundException(alias));
+        clicks.deleteAllByAlias(alias);
+        if (idempotencyRecords != null) {
+            idempotencyRecords.deleteAllByOwnerIdAndAlias(ownerId, alias);
+        }
+        link.purgeClickAnalytics();
+        links.save(link);
+    }
+
+    @Transactional
+    public void disableForAbuse(String alias) {
+        ShortLink link = links.findById(alias).orElseThrow(() -> new LinkNotFoundException(alias));
+        link.deactivateForAbuse();
+        links.save(link);
+        invalidateAfterCommit(alias);
+    }
+
+    @Transactional
+    public void reactivateAbuseDisabled(String ownerId, String alias) {
+        ShortLink link = links.findByAliasAndOwnerId(alias, ownerId)
+                .orElseThrow(() -> new LinkNotFoundException(alias));
+        reactivateIfEligible(link, alias);
+    }
+
+    @Transactional
+    public void reactivateAbuseDisabledByAdmin(String alias) {
+        ShortLink link = links.findById(alias).orElseThrow(() -> new LinkNotFoundException(alias));
+        reactivateIfEligible(link, alias);
     }
 
     @Transactional
@@ -246,6 +296,31 @@ public class LinkService {
         return link;
     }
 
+    private void reactivateIfEligible(ShortLink link, String alias) {
+        if (!link.isAbuseDisabled()) {
+            throw new LinkConflictException("Link is not disabled for abuse");
+        }
+        if (link.getExpiresAt() != null && !link.getExpiresAt().isAfter(Instant.now())) {
+            throw new LinkNotFoundException(alias);
+        }
+        link.reactivateFromAbuse();
+        links.save(link);
+        invalidateAfterCommit(alias);
+    }
+
+    private void invalidateAfterCommit(String alias) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    invalidateCache(alias);
+                }
+            });
+        } else {
+            invalidateCache(alias);
+        }
+    }
+
     private Optional<CachedLink> getCached(String alias) {
         try {
             String value = redis.opsForValue().get(CACHE_PREFIX + alias);
@@ -259,6 +334,7 @@ public class LinkService {
             }
             return Optional.of(cached);
         } catch (DataAccessException exception) {
+            metrics.redisFailure(RedisOperation.CACHE_READ);
             log.warn("Redis cache read failed; falling back to PostgreSQL for alias {}", alias, exception);
             return Optional.empty();
         } catch (JsonProcessingException exception) {
@@ -271,6 +347,7 @@ public class LinkService {
         try {
             redis.delete(CACHE_PREFIX + alias);
         } catch (DataAccessException exception) {
+            metrics.redisFailure(RedisOperation.CACHE_INVALIDATION);
             log.warn("Redis cache invalidation failed for alias {}; stale state is bounded by cache TTL",
                     alias, exception);
         }
@@ -292,6 +369,7 @@ public class LinkService {
         try {
             redis.opsForValue().set(CACHE_PREFIX + alias, objectMapper.writeValueAsString(cached), ttl);
         } catch (DataAccessException exception) {
+            metrics.redisFailure(RedisOperation.CACHE_WRITE);
             log.warn("Redis cache write failed; serving alias {} from PostgreSQL", alias, exception);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Could not encode cached link", exception);
