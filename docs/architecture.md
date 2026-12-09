@@ -82,7 +82,7 @@ erDiagram
 
 Click events have a foreign key to their short link. A scheduled cleanup deletes event rows older than the configured retention period (90 days by default); lifetime aggregates otherwise remain. Explicit owner-scoped purge deletes a link's retained click rows and linked idempotency records, resets lifetime clicks and last-click time, and leaves the link/destination and alias reservation intact. Idempotency records expire after 24 hours.
 
-Public abuse reports are persisted for moderation audit. Reporting immediately disables the link; successful owner/admin reactivation resolves pending reports. The report does not collect reporter IP or contact details.
+Public abuse reports are persisted for moderation audit until manually removed. Reporting immediately disables the link; successful owner/admin reactivation resolves pending reports. The report does not collect reporter IP or contact details.
 
 ### Schema ownership
 

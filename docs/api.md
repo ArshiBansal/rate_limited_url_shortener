@@ -12,7 +12,7 @@ Authorization: Bearer <API_KEY>
 
 The `API_KEY` environment value is the bootstrap administrator credential for the default owner. It is managed outside the database and does not expire in the application. Persisted owner keys expire 90 days after creation and are stored only as SHA-256 hashes. The migration that adds expiry gives existing persisted keys a 90-day rotation window from migration time. Newly issued key tokens are returned once and never appear in list or audit responses.
 
-Owner keys carry one or more scopes: `links:read` for link listing, metadata, and analytics; `links:write` for link creation, deactivation, purge, and abuse reactivation; and `keys:manage` for key creation, revocation, listing, and audit history. New keys default to `links:read` and `links:write`. Request `keys:manage` explicitly when issuing an owner key that must manage keys; a key cannot grant scopes its issuer does not hold. The bootstrap administrator can grant any scope. Create a replacement before revoking the old key. Missing, invalid, revoked, or expired keys return `401 Unauthorized`; an authenticated key missing a required scope receives `403 Forbidden`.
+Owner keys carry one or more scopes: `links:read` for link listing, metadata, and analytics; `links:write` for link creation, deactivation, purge, and abuse reactivation; and `keys:manage` for key creation, revocation, listing, and audit history. New keys default to `links:read` and `links:write`. Request `keys:manage` explicitly when issuing an owner key that must manage keys; a key cannot grant scopes its issuer does not hold. The bootstrap administrator can grant any scope. Create a replacement before revoking the old key. A persisted key's `lastUsedAt` is updated when its credentials successfully authenticate. Missing, invalid, revoked, or expired keys return `401 Unauthorized`; an authenticated key missing a required scope receives `403 Forbidden`.
 
 Public redirects at `/{alias}` do not require a key. `POST /abuse/reports` is also public and uses the existing per-IP public-request rate limit. Health and Swagger/OpenAPI resources are unauthenticated.
 
@@ -111,7 +111,7 @@ curl -i -X DELETE \
 
 The operation sets `active=false`; it does not physically delete the row or its click history. It returns `204` on success and `404` for a missing, inactive, or expired link.
 
-`DELETE /api/v1/links/{alias}/data` is a separate, irreversible analytics purge. It preserves the link row, destination, and reserved alias, but deletes its click-event history and idempotency records and resets `clickCount` and `lastClickedAt`. Routine deactivation does not purge data.
+`DELETE /api/v1/links/{alias}/data` is a separate, irreversible analytics purge. It preserves the link row, destination, and reserved alias, but deletes its click-event history and idempotency records and resets `clickCount` and `lastClickedAt`. It does not remove abuse-report audit records. Routine deactivation does not purge data.
 
 ## Abuse reports
 
@@ -123,7 +123,7 @@ curl -X POST http://localhost:8080/abuse/reports \
   -d '{"alias":"launch-2026","reason":"The destination is a phishing page"}'
 ```
 
-The report is stored and the link is disabled immediately. The service does not store a reporter IP address or contact details. Reports are subject to the configured per-IP public request limit. The bootstrap administrator can review the paginated report list at `GET /api/v1/admin/abuse-reports` and reactivate with `POST /api/v1/admin/abuse-reports/{reportId}/reactivate`; an owner with `links:write` can reactivate their own reported link using `POST /api/v1/links/{alias}/reactivate`. Reactivation is available only for abuse-disabled links and does not override link expiry.
+The report is stored and the link is disabled immediately. The service does not store a reporter IP address or contact details. Report reasons are retained for audit until manually removed, so include only the information needed to identify the abuse. Reports are subject to the configured per-IP public request limit. The bootstrap administrator can review the paginated report list at `GET /api/v1/admin/abuse-reports` and reactivate with `POST /api/v1/admin/abuse-reports/{reportId}/reactivate`; an owner with `links:write` can reactivate their own reported link using `POST /api/v1/links/{alias}/reactivate`. Reactivation is available only for abuse-disabled links and does not override link expiry.
 
 ## Errors and rate-limit headers
 
@@ -131,11 +131,11 @@ The report is stored and the link is disabled immediately. The service does not 
 |---:|---|
 | `400` | Invalid URL, alias syntax, expiration, JSON validation, or page parameters |
 | `401` | Missing or invalid API key |
-| `403` | Owner-scoped key attempted a bootstrap-administrator action |
+| `403` | Owner-scoped key attempted a bootstrap-administrator action or lacks the endpoint's required scope |
 | `404` | Alias missing, inactive, or expired |
 | `409` | Alias is already reserved |
 | `429` | Request limit exceeded |
-| `503` | Redis limiter unavailable while fail-closed mode is configured |
+| `503` | PostgreSQL operation unavailable, or Redis limiter unavailable while fail-closed mode is configured |
 
 Handled API errors use Spring `ProblemDetail`; authentication, rate-limit, and fail-closed responses use small JSON problem responses written by their interceptors.
 
