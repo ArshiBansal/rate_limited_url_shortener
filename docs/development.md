@@ -65,6 +65,14 @@ mvn verify
 
 `UrlValidatorTest` exercises URL acceptance and rejection. Unit tests cover proxy identity, limiter failure modes, cache invalidation failure, and retention. `LinkApiIntegrationTest` uses Testcontainers for PostgreSQL and Redis and covers create, redirect, click statistics, and API-key protection. Testcontainers skips the integration-test class when Docker is unavailable.
 
+The browser dashboard and QR encoder have dependency-free JavaScript tests. If Node.js is already available, run them with:
+
+```bash
+node --test tests/dashboard-api.test.mjs tests/qr-code.test.mjs
+```
+
+Node.js is only needed for these optional tests; the dashboard runs in the browser and does not add an application runtime dependency.
+
 CI is defined in `.github/workflows/ci.yml`; it uses Java 21 and runs Maven `verify`.
 
 Optional load test when k6 is available:

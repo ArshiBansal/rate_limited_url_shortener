@@ -1,4 +1,5 @@
 import { createApiClient } from "./api-client.mjs";
+import { downloadQrPng } from "./qr-code.mjs";
 
 const state = {
     client: null,
@@ -82,6 +83,21 @@ function makeActions(link) {
     cell.append(statsButton);
 
     if (link.active) {
+        const qrButton = makeElement("button", "button button-quiet button-small", "QR PNG");
+        qrButton.type = "button";
+        qrButton.disabled = !state.client || state.loading || state.saving;
+        qrButton.setAttribute("aria-label", `Download QR code for ${link.alias}`);
+        qrButton.addEventListener("click", async () => {
+            try {
+                const safeAlias = link.alias.replace(/[^A-Za-z0-9_-]/g, "_");
+                await downloadQrPng(link.shortUrl, `${safeAlias}-qr.png`);
+                setMessage(`Downloaded a QR code for ${link.alias}. The code contains only its short URL.`, "success");
+            } catch (error) {
+                setMessage(error.message || "Unable to generate a QR code for this short URL.", "error");
+            }
+        });
+        cell.append(qrButton);
+
         const deactivateButton = makeElement("button", "button button-danger button-small", "Deactivate");
         deactivateButton.type = "button";
         deactivateButton.disabled = !state.client || state.loading || state.saving;
@@ -172,7 +188,6 @@ function renderLinks() {
     previousButton.disabled = !state.client || state.loading || state.page === 0;
     nextButton.disabled = !state.client || state.loading || !pageData || state.page + 1 >= pageData.totalPages;
     refreshButton.disabled = !state.client || state.loading;
-    keyInput.disabled = Boolean(state.client) || state.loading;
     disconnectButton.disabled = !state.client || state.loading || state.saving || state.statsLoading;
     keyForm.querySelector("button[type=submit]").disabled = Boolean(state.client) || state.loading;
     keyInput.disabled = Boolean(state.client) || state.loading;
@@ -186,7 +201,6 @@ async function loadLinks(page = state.page) {
     const client = state.client;
     const generation = state.generation;
     state.loading = true;
-    setMessage("");
     renderLinks();
     try {
         const pageData = await client.listLinks(page);
@@ -364,7 +378,16 @@ createForm.addEventListener("submit", async (event) => {
     }
 });
 
-refreshButton.addEventListener("click", () => loadLinks(state.page));
-previousButton.addEventListener("click", () => loadLinks(Math.max(0, state.page - 1)));
-nextButton.addEventListener("click", () => loadLinks(state.page + 1));
+refreshButton.addEventListener("click", () => {
+    setMessage("");
+    loadLinks(state.page);
+});
+previousButton.addEventListener("click", () => {
+    setMessage("");
+    loadLinks(Math.max(0, state.page - 1));
+});
+nextButton.addEventListener("click", () => {
+    setMessage("");
+    loadLinks(state.page + 1);
+});
 renderLinks();
