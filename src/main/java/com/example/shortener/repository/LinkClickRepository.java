@@ -25,7 +25,7 @@ public interface LinkClickRepository extends JpaRepository<LinkClick, Long> {
             select cast(clicked_at at time zone 'UTC' as date) as day, count(*) as clicks
             from link_clicks
             where alias = :alias and clicked_at >= :from
-            group by cast(clicked_at as date)
+            group by cast(clicked_at at time zone 'UTC' as date)
             order by day
             """, nativeQuery = true)
     List<DailyClickCount> findDailyClicks(@Param("alias") String alias, @Param("from") Instant from);
@@ -34,7 +34,7 @@ public interface LinkClickRepository extends JpaRepository<LinkClick, Long> {
             select cast(clicked_at at time zone 'UTC' as date) as day, count(*) as clicks
             from link_clicks
             where alias = :alias and clicked_at >= :from and clicked_at < :until
-            group by cast(clicked_at as date)
+            group by cast(clicked_at at time zone 'UTC' as date)
             order by day
             """, nativeQuery = true)
     List<DailyClickCount> findDailyClicksBetween(

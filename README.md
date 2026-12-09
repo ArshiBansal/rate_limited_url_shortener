@@ -58,7 +58,7 @@
 | Analytics | Lifetime click counter, date-filtered daily counts, and per-link CSV export. Click analytics do not capture referrer, IP, or device data. |
 | Request safety | Owner-scoped Bearer API keys, one-time key issuance, revocation, and a bootstrap administrator key; request IDs on responses. |
 | Rate limiting | Separate management and redirect limits, with an optional additional per-API-key quota. |
-| Data recovery | Compose-managed verified PostgreSQL backups with configurable interval/retention and an isolated restore-check script. |
+| Data recovery | Daily PostgreSQL backups verified by restoring to a temporary database; seven-day retention by default. |
 | Observability | Liveness/readiness probes, Prometheus metrics, structured JSON logs, Grafana dashboard. |
 | Local development | Docker Compose for the app, PostgreSQL, Redis, Prometheus, and Grafana. |
 
@@ -149,9 +149,6 @@ All `/api/v1/**` endpoints require `Authorization: Bearer <API_KEY>`. `API_KEY` 
 | `POST` | `/api/v1/users` | Bootstrap admin | `201` | Create an owner and its initial key |
 | `POST` | `/api/v1/keys` | Bearer | `201` | Issue another key for the current owner |
 | `DELETE` | `/api/v1/keys/{keyId}` | Bearer | `204` | Revoke a key for the current owner |
-| `POST` | `/api/v1/users` | Bootstrap admin | `201` | Create an owner and issue its initial key |
-| `POST` | `/api/v1/keys` | Bearer | `201` | Issue another key for the authenticated owner |
-| `DELETE` | `/api/v1/keys/{keyId}` | Bearer | `204` | Revoke one of the owner's keys |
 | `GET` | `/{alias}` | None | `302` | Temporary redirect and record a click |
 
 ### Create a link
@@ -278,7 +275,7 @@ Connection and limiter defaults are for local development; `API_KEY` is always r
 | `ANALYTICS_RETENTION_DAYS` | `90` | Days to retain individual click events; lifetime link counters remain |
 | `ANALYTICS_RETENTION_CRON` | `0 15 3 * * *` | Daily cleanup schedule in the application timezone |
 | `BACKUP_INTERVAL_SECONDS` | `86400` | PostgreSQL backup cadence in Compose |
-| `BACKUP_RETENTION_DAYS` | `14` | Keep verified Compose backups for this many days |
+| `BACKUP_RETENTION_DAYS` | `7` | Keep verified Compose backups for seven days |
 | `GRAFANA_ADMIN_USER` | `admin` | Grafana username in Compose |
 | `GRAFANA_ADMIN_PASSWORD` | local-only default | Grafana password in Compose |
 

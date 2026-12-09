@@ -94,5 +94,5 @@ Both use keys scoped by request kind and resolved client address; an enabled per
 - Individual click events are pruned on the configured daily schedule; lifetime click counts remain on each link. Click analytics collect no referrer, device, or visitor IP data; rate limiting uses short-lived client-IP buckets in Redis.
 - The bootstrap key creates owners. Owner-scoped keys are stored as hashes, returned only at issuance, and can be individually revoked. Per-key rate limiting is optional.
 - Idempotency keys are owner-scoped and retained for 24 hours. Bulk creation is capped at 100 and runs in one transaction.
-- Compose runs a PostgreSQL backup container that verifies each custom-format dump and prunes old files. Restores should first be checked against a separate database.
+- Compose runs a PostgreSQL backup container that verifies each custom-format dump, keeps daily backups for seven days by default, and prunes older files. Restores should first be checked against a separate database.
 - The local Compose stack binds its ports to loopback and uses explicit local-only credentials; it remains a development convenience, not a hardened public deployment.

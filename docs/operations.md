@@ -49,7 +49,7 @@ Use the fail-open setting deliberately: it favors availability over enforcing a 
 ## Data safety and recovery
 
 - Link records and click events live in PostgreSQL; Redis is rebuildable cache/rate-limit state.
-- The `postgres-backup` Compose service writes a custom-format dump immediately on startup, verifies its archive with `pg_restore --list`, then repeats every `BACKUP_INTERVAL_SECONDS` (default 86400). It removes verified dumps older than `BACKUP_RETENTION_DAYS` (default 14).
+- The `postgres-backup` Compose service writes a custom-format dump immediately on startup, checks its archive and restores it into a temporary verification database, then repeats every `BACKUP_INTERVAL_SECONDS` (daily by default). It removes verified dumps older than `BACKUP_RETENTION_DAYS` (seven days by default).
 - A daily scheduled job deletes `link_clicks` events older than `ANALYTICS_RETENTION_DAYS` (90 days by default). Lifetime counts on `short_links` are not deleted; daily event detail older than the retention window is unavailable.
 - Backups live in a separate named Docker volume and are not a substitute for off-host copies. Protect backup data and do not commit it.
 - Do not use `docker compose ... down -v` unless you intend to delete the local database and observability volumes.
