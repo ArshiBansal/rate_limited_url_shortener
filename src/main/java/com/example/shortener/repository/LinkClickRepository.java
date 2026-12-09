@@ -14,6 +14,11 @@ import java.util.List;
 public interface LinkClickRepository extends JpaRepository<LinkClick, Long> {
     @Modifying
     @Transactional
+    @Query("delete from LinkClick click where click.alias = :alias")
+    int deleteAllByAlias(@Param("alias") String alias);
+
+    @Modifying
+    @Transactional
     @Query("delete from LinkClick click where click.clickedAt < :cutoff")
     int deleteOlderThan(@Param("cutoff") Instant cutoff);
 

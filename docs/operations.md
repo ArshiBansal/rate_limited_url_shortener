@@ -30,8 +30,9 @@ All published service ports bind to `127.0.0.1` by default. The `APP_BIND_ADDRES
 - Prometheus scrape endpoint: `http://localhost:8080/actuator/prometheus`
 - Prometheus targets: `http://localhost:9090/targets`
 - Grafana dashboard: `http://localhost:3000`
+- Combined component status: `http://localhost:8080/actuator/health` (details remain hidden)
 
-The dashboard is provisioned from `deployments/observability/grafana`. It currently charts request rate, request p95 latency, JVM heap use, and active database connections. The health endpoints are excluded from the request limiter; management API routes and redirects are limited.
+The dashboard is provisioned from `deployments/observability/grafana`. It charts request rate and p95 latency, redirect p95 latency, 429 rate, JVM heap, active database connections, and PostgreSQL/Redis failure counters. HTTP metrics use route templates and status codes; Redis failure metrics use a fixed `operation` set (`cache_read`, `cache_write`, `cache_invalidation`, `rate_limit`). Aliases, API keys, URLs, and client IPs are never metric labels. The health endpoints are excluded from the request limiter; management API routes, redirects, and public abuse reports are limited.
 
 ## Failure behavior
 
@@ -41,7 +42,8 @@ The dashboard is provisioned from `deployments/observability/grafana`. It curren
 | Redis unavailable during rate-limit check, `RATE_LIMIT_FAIL_OPEN=false` | Request receives `503 Service Unavailable`. |
 | Redis unavailable during cache read/write | Service falls back to PostgreSQL and logs the cache failure. |
 | Redis unavailable during deactivation invalidation | PostgreSQL remains authoritative; stale cache state can be served only until the five-second maximum TTL. The failed invalidation is logged. |
-| PostgreSQL unavailable | Persistent link lookups, writes, and analytics cannot be served; inspect app and database logs. |
+| PostgreSQL unavailable | Persistent link lookups, writes, and analytics cannot be served; the app returns `503`, increments `shortener_database_failures_total`, and logs app/database errors. |
+| Redis unavailable during cache or rate-limit operations | Cache/rate-limit failure counters increment by a bounded operation label; rate-limit response still follows `RATE_LIMIT_FAIL_OPEN`. |
 | Prometheus cannot scrape the API | Check the app health, Compose network, target URL, and `/actuator/prometheus`. |
 
 Use the fail-open setting deliberately: it favors availability over enforcing a request cap during Redis outages. Fail-closed favors request control but makes Redis availability part of the request path.
@@ -50,7 +52,10 @@ Use the fail-open setting deliberately: it favors availability over enforcing a 
 
 - Link records and click events live in PostgreSQL; Redis is rebuildable cache/rate-limit state.
 - The `postgres-backup` Compose service writes a custom-format dump immediately on startup, checks its archive and restores it into a temporary verification database, then repeats every `BACKUP_INTERVAL_SECONDS` (daily by default). It removes verified dumps older than `BACKUP_RETENTION_DAYS` (seven days by default).
-- A daily scheduled job deletes `link_clicks` events older than `ANALYTICS_RETENTION_DAYS` (90 days by default). Lifetime counts on `short_links` are not deleted; daily event detail older than the retention window is unavailable.
+- The backup container writes a last-success timestamp only after restore verification succeeds. Its Docker healthcheck becomes unhealthy if no verified backup completes within `2 * BACKUP_INTERVAL_SECONDS + 60` seconds. Inspect with `docker compose -f deployments/docker-compose.yml ps` and `docker compose -f deployments/docker-compose.yml logs postgres-backup`; failures include separate dump, archive, and restore-check diagnostics.
+- A daily scheduled job deletes `link_clicks` events older than `ANALYTICS_RETENTION_DAYS` (90 days by default). Lifetime counts on `short_links` remain until `DELETE /api/v1/links/{alias}/data`, which also deletes linked idempotency records, resets the aggregate and last-click timestamp, and retains the destination and alias reservation. Soft deactivation does not delete analytics. Idempotency rows are otherwise retained for 24 hours.
+- Abuse-report reasons and API-key audit events have no automatic retention job; treat them as durable audit data and remove them manually when appropriate. Abuse-report reasons should not contain reporter contact details.
+- Persisted API keys expire after 90 days; the migration gives existing keys a 90-day rotation period from rollout. The configured bootstrap `API_KEY` is environment-managed and does not expire through the database.
 - Backups live in a separate named Docker volume and are not a substitute for off-host copies. Protect backup data and do not commit it.
 - Do not use `docker compose ... down -v` unless you intend to delete the local database and observability volumes.
 

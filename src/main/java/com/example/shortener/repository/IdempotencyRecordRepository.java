@@ -28,6 +28,11 @@ public interface IdempotencyRecordRepository
 
     @Modifying
     @Transactional
+    @Query("delete from IdempotencyRecord record where record.ownerId = :ownerId and record.alias = :alias")
+    int deleteAllByOwnerIdAndAlias(@Param("ownerId") String ownerId, @Param("alias") String alias);
+
+    @Modifying
+    @Transactional
     @Query("delete from IdempotencyRecord record where record.createdAt < :cutoff")
     int deleteOlderThan(@Param("cutoff") java.time.Instant cutoff);
 }

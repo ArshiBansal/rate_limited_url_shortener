@@ -32,6 +32,9 @@ public class ShortLink {
     @Column(nullable = false)
     private boolean active;
 
+    @Column(name = "abuse_disabled", nullable = false)
+    private boolean abuseDisabled;
+
     @Column(name = "click_count", nullable = false)
     private long clickCount;
 
@@ -84,6 +87,10 @@ public class ShortLink {
         return active;
     }
 
+    public boolean isAbuseDisabled() {
+        return abuseDisabled;
+    }
+
     public long getClickCount() {
         return clickCount;
     }
@@ -94,5 +101,23 @@ public class ShortLink {
 
     public void deactivate() {
         active = false;
+    }
+
+    public void deactivateForAbuse() {
+        active = false;
+        abuseDisabled = true;
+    }
+
+    public void reactivateFromAbuse() {
+        if (!abuseDisabled) {
+            throw new IllegalStateException("Link is not disabled for abuse");
+        }
+        active = true;
+        abuseDisabled = false;
+    }
+
+    public void purgeClickAnalytics() {
+        clickCount = 0;
+        lastClickedAt = null;
     }
 }

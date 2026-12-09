@@ -66,11 +66,18 @@ services:
     volumes:
       - ./backup-loop.sh:/usr/local/bin/backup-loop.sh:ro
       - ./restore-check.sh:/usr/local/bin/restore-check.sh:ro
+      - ./backup-healthcheck.sh:/usr/local/bin/backup-healthcheck.sh:ro
       - postgres-backups:/backups
     depends_on:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "sh", "/usr/local/bin/backup-healthcheck.sh"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 2m
 
   prometheus:
     image: prom/prometheus:v2.55.1

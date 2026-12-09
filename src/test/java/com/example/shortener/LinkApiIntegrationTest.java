@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -54,6 +55,9 @@ class LinkApiIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void createsRedirectsAndRecordsAnalytics() throws Exception {
@@ -113,7 +117,9 @@ class LinkApiIntegrationTest {
         String ownerResponse = mockMvc.perform(post("/api/v1/users")
                         .header("Authorization", "Bearer " + API_KEY)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"integration-owner\"}"))
+                        .content("""
+                                {"name":"integration-owner","scopes":["links:read","links:write","keys:manage"]}
+                                """))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         JsonNode owner = objectMapper.readTree(ownerResponse);
@@ -143,22 +149,184 @@ class LinkApiIntegrationTest {
         String newKeyResponse = mockMvc.perform(post("/api/v1/keys")
                         .header("Authorization", "Bearer " + originalKey)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"rotated\"}"))
+                        .content("""
+                                {"name":"rotated","scopes":["links:read","links:write","keys:manage"]}
+                                """))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         JsonNode replacement = objectMapper.readTree(newKeyResponse);
         String replacementKey = replacement.get("apiKey").asText();
+        org.junit.jupiter.api.Assertions.assertNotNull(replacement.get("expiresAt"));
+        org.junit.jupiter.api.Assertions.assertEquals(3, replacement.get("scopes").size());
+
+        mockMvc.perform(get("/api/v1/keys").header("Authorization", "Bearer " + replacementKey))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].lastUsedAt").exists());
+        mockMvc.perform(get("/api/v1/keys/audit").header("Authorization", "Bearer " + replacementKey))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2));
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
                         "/api/v1/keys/" + owner.get("keyId").asText())
                         .header("Authorization", "Bearer " + replacementKey))
                 .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/keys/audit").header("Authorization", "Bearer " + replacementKey))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].eventType").value("REVOKED"));
         mockMvc.perform(get("/api/v1/links").header("Authorization", "Bearer " + originalKey))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/links").header("Authorization", "Bearer " + replacementKey))
                 .andExpect(status().isOk());
+        jdbcTemplate.update(
+                "UPDATE api_keys SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id = ?",
+                replacement.get("keyId").asText());
+        mockMvc.perform(get("/api/v1/links").header("Authorization", "Bearer " + replacementKey))
+                .andExpect(status().isUnauthorized());
 
         org.junit.jupiter.api.Assertions.assertFalse(ownerId.isBlank());
+    }
+
+    @Test
+    void defaultOwnerKeyScopesExcludeKeyManagement() throws Exception {
+        String ownerResponse = mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"limited-owner\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String ownerKey = objectMapper.readTree(ownerResponse).get("apiKey").asText();
+
+        mockMvc.perform(get("/api/v1/keys").header("Authorization", "Bearer " + ownerKey))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/keys")
+                        .header("Authorization", "Bearer " + ownerKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"not-allowed\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + ownerKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"originalUrl\":\"https://example.com/scoped\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void paginationUsesAliasAsStableSecondarySortKey() throws Exception {
+        String aliasA = "tie-a-" + UUID.randomUUID().toString().substring(0, 8);
+        String aliasB = "tie-b-" + UUID.randomUUID().toString().substring(0, 8);
+        for (String alias : java.util.List.of(aliasA, aliasB)) {
+            mockMvc.perform(post("/api/v1/links")
+                            .header("Authorization", "Bearer " + API_KEY)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"originalUrl":"https://example.com/tie","customAlias":"%s"}
+                                    """.formatted(alias)))
+                    .andExpect(status().isCreated());
+        }
+        java.sql.Timestamp sameCreatedAt = java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(60));
+        jdbcTemplate.update("UPDATE short_links SET created_at = ? WHERE alias IN (?, ?)",
+                sameCreatedAt, aliasA, aliasB);
+        String expectedFirst = aliasA.compareTo(aliasB) < 0 ? aliasA : aliasB;
+
+        mockMvc.perform(get("/api/v1/links")
+                        .param("page", "0")
+                        .param("size", "1")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].alias").value(expectedFirst));
+    }
+
+    @Test
+    void explicitPurgeRemovesClickHistoryAndIdempotencyState() throws Exception {
+        String idempotencyKey = "purge-" + UUID.randomUUID();
+        String request = "{\"originalUrl\":\"https://example.com/purge\"}";
+        String first = mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String alias = objectMapper.readTree(first).get("alias").asText();
+
+        mockMvc.perform(get("/" + alias)).andExpect(status().isFound());
+        mockMvc.perform(get("/" + alias)).andExpect(status().isFound());
+        mockMvc.perform(get("/api/v1/links/" + alias + "/stats")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(jsonPath("$.totalClicks").value(2));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/v1/links/" + alias + "/data")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/links/" + alias + "/stats")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalClicks").value(0))
+                .andExpect(jsonPath("$.lastClickedAt").doesNotExist())
+                .andExpect(jsonPath("$.clicksByDay").isEmpty());
+
+        mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.alias").value(org.hamcrest.Matchers.not(alias)));
+    }
+
+    @Test
+    void publicAbuseReportDisablesAndAdministratorCanReactivateAcrossOwners() throws Exception {
+        String ownerResponse = mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"reported-owner","scopes":["links:read","links:write","keys:manage"]}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String ownerKey = objectMapper.readTree(ownerResponse).get("apiKey").asText();
+        String alias = "rep-" + UUID.randomUUID().toString().substring(0, 8);
+        mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + ownerKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"originalUrl":"https://example.com/reported","customAlias":"%s"}
+                                """.formatted(alias)))
+                .andExpect(status().isCreated());
+
+        String reportResponse = mockMvc.perform(post("/abuse/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"alias":"%s","reason":"Malicious destination"}
+                                """.formatted(alias)))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        long reportId = objectMapper.readTree(reportResponse).get("reportId").asLong();
+        mockMvc.perform(get("/" + alias)).andExpect(status().isNotFound());
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/admin/abuse-reports/" + reportId + "/reactivate")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/" + alias)).andExpect(status().isFound());
+        mockMvc.perform(get("/api/v1/admin/abuse-reports")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].status").value("RESOLVED"));
+
+        mockMvc.perform(post("/abuse/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"alias":"%s","reason":"Second review"}
+                                """.formatted(alias)))
+                .andExpect(status().isAccepted());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/links/" + alias + "/reactivate")
+                        .header("Authorization", "Bearer " + ownerKey))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/" + alias)).andExpect(status().isFound());
     }
 
     @Test

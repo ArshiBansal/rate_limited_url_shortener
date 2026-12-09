@@ -1,6 +1,7 @@
 package com.example.shortener.api;
 
 import com.example.shortener.config.ApiKeyPrincipal;
+import com.example.shortener.service.AbuseReportService;
 import com.example.shortener.service.LinkService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -28,9 +29,11 @@ import java.util.List;
 @RequestMapping("/api/v1/links")
 public class LinkController {
     private final LinkService links;
+    private final AbuseReportService abuseReports;
 
-    public LinkController(LinkService links) {
+    public LinkController(LinkService links, AbuseReportService abuseReports) {
         this.links = links;
+        this.abuseReports = abuseReports;
     }
 
     @PostMapping
@@ -38,6 +41,7 @@ public class LinkController {
             @Valid @RequestBody LinkRequests.CreateLink request,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             HttpServletRequest servletRequest) {
+        principal(servletRequest).requireScope("links:write");
         return ResponseEntity.status(HttpStatus.CREATED).body(
                 links.create(request, principal(servletRequest).ownerId(), idempotencyKey));
     }
@@ -46,6 +50,7 @@ public class LinkController {
     public ResponseEntity<List<LinkResponses.Link>> createBulk(
             @Valid @RequestBody LinkRequests.BulkCreateLinks request,
             HttpServletRequest servletRequest) {
+        principal(servletRequest).requireScope("links:write");
         return ResponseEntity.status(HttpStatus.CREATED).body(
                 links.createBulk(request.links(), principal(servletRequest).ownerId()));
     }
@@ -58,8 +63,13 @@ public class LinkController {
         if (page < 0 || size < 1 || size > 100) {
             throw new IllegalArgumentException("page must be non-negative and size must be between 1 and 100");
         }
+        principal(servletRequest).requireScope("links:read");
         return links.list(principal(servletRequest).ownerId(),
-                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")));
+                PageRequest.of(
+                        page,
+                        size,
+                        Sort.by(Sort.Direction.DESC, "createdAt")
+                                .and(Sort.by(Sort.Direction.ASC, "alias"))));
     }
 
     @GetMapping("/{alias}/stats")
@@ -68,6 +78,7 @@ public class LinkController {
             @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
             HttpServletRequest servletRequest) {
+        principal(servletRequest).requireScope("links:read");
         return links.stats(principal(servletRequest).ownerId(), alias, from, to);
     }
 
@@ -77,6 +88,7 @@ public class LinkController {
             @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
             HttpServletRequest servletRequest) {
+        principal(servletRequest).requireScope("links:read");
         LinkResponses.LinkStats stats = links.stats(principal(servletRequest).ownerId(), alias, from, to);
         StringBuilder csv = new StringBuilder("day,clicks\r\n");
         stats.clicksByDay().forEach(day -> csv.append(day.day()).append(',').append(day.clicks()).append("\r\n"));
@@ -88,12 +100,29 @@ public class LinkController {
 
     @GetMapping("/{alias}")
     public LinkResponses.Link get(@PathVariable String alias, HttpServletRequest servletRequest) {
+        principal(servletRequest).requireScope("links:read");
         return links.get(principal(servletRequest).ownerId(), alias);
     }
 
     @DeleteMapping("/{alias}")
     public ResponseEntity<Void> deactivate(@PathVariable String alias, HttpServletRequest servletRequest) {
+        principal(servletRequest).requireScope("links:write");
         links.deactivate(principal(servletRequest).ownerId(), alias);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{alias}/data")
+    public ResponseEntity<Void> purgeData(@PathVariable String alias, HttpServletRequest servletRequest) {
+        principal(servletRequest).requireScope("links:write");
+        links.purgeData(principal(servletRequest).ownerId(), alias);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{alias}/reactivate")
+    public ResponseEntity<Void> reactivate(@PathVariable String alias, HttpServletRequest servletRequest) {
+        ApiKeyPrincipal principal = principal(servletRequest);
+        principal.requireScope("links:write");
+        abuseReports.reactivateByOwner(principal.ownerId(), alias, principal.keyId());
         return ResponseEntity.noContent().build();
     }
 

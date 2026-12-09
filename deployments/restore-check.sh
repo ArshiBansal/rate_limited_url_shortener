@@ -9,9 +9,19 @@ if [ ! -r "$backup" ]; then
     exit 1
 fi
 
-createdb --maintenance-db=postgres "$database"
-pg_restore --exit-on-error --no-owner --dbname="$database" "$backup"
+if ! createdb --maintenance-db=postgres "$database"; then
+    echo "Restore verification could not create database: $database" >&2
+    exit 1
+fi
 
-link_count="$(psql --tuples-only --no-align --dbname="$database" -c "SELECT count(*) FROM short_links")"
+if ! pg_restore --exit-on-error --no-owner --dbname="$database" "$backup"; then
+    echo "Restore verification could not restore archive into database: $database" >&2
+    exit 1
+fi
+
+if ! link_count="$(psql --tuples-only --no-align --dbname="$database" -c "SELECT count(*) FROM short_links")"; then
+    echo "Restore verification could not query short_links in database: $database" >&2
+    exit 1
+fi
 
 echo "Restore verified in database: $database (short_links rows: $link_count)"

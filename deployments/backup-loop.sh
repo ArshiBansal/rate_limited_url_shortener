@@ -29,6 +29,8 @@ while true; do
             exit 1
         fi
         find /backups -type f -name 'shortener-*.dump' -mmin "+$((retention * 1440))" -delete
+        date -u +%s > /backups/.last-success.tmp
+        mv /backups/.last-success.tmp /backups/.last-success
         echo "Verified PostgreSQL backup: $backup"
     else
         rm -f "$backup"

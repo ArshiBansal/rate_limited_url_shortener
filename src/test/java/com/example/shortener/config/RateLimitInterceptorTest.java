@@ -6,6 +6,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import java.util.List;
 
@@ -20,12 +21,16 @@ import static org.mockito.Mockito.mock;
 class RateLimitInterceptorTest {
     @Test
     void redisFailureHonorsFailOpenAndFailClosedSettings() throws Exception {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        ShortenerMetrics metrics = new ShortenerMetrics(registry);
         StringRedisTemplate failOpenRedis = unavailableRedis();
         RateLimitInterceptor failOpen =
-                new RateLimitInterceptor(failOpenRedis, 10, 60, "fixed-window", true, "");
+                new RateLimitInterceptor(failOpenRedis, 10, 10, 0, 60, "fixed-window", true, "", metrics);
         MockHttpServletResponse failOpenResponse = new MockHttpServletResponse();
         assertTrue(failOpen.preHandle(request(), failOpenResponse, null));
         assertEquals("unavailable", failOpenResponse.getHeader("X-RateLimit-Remaining"));
+        assertEquals(1.0, registry.get("shortener.redis.failures")
+                .tag("operation", "rate_limit").counter().count());
 
         StringRedisTemplate failClosedRedis = unavailableRedis();
         RateLimitInterceptor failClosed =
