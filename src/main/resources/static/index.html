@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101b2d">
+    <title>Link dashboard</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/js/dashboard.mjs"></script>
+</head>
+<body>
+<header class="site-header">
+    <a class="brand" href="/" aria-label="Link dashboard home">
+        <span class="brand-mark" aria-hidden="true">↗</span>
+        <span>short<span class="brand-accent">link</span></span>
+    </a>
+    <a class="header-link" href="/swagger-ui.html" target="_blank" rel="noopener noreferrer">API docs <span aria-hidden="true">↗</span></a>
+</header>
+
+<main class="page-shell">
+    <section class="page-heading">
+        <div>
+            <p class="eyebrow">YOUR WORKSPACE</p>
+            <h1>Link dashboard</h1>
+            <p class="intro">Create, manage, and understand your short links.</p>
+        </div>
+        <div class="heading-mark" aria-hidden="true">↗</div>
+    </section>
+
+    <section class="panel connection-panel" aria-labelledby="connection-title">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">PRIVATE CONNECTION</p>
+                <h2 id="connection-title">Connect your API key</h2>
+            </div>
+            <span class="secure-label"><span aria-hidden="true">●</span> Stored in memory only</span>
+        </div>
+        <p class="panel-copy">Use a key with <code>links:read</code> to view links and analytics. Creating or deactivating links also requires <code>links:write</code>.</p>
+        <form id="key-form" class="key-form">
+            <label class="sr-only" for="api-key">API key</label>
+            <input id="api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false"
+                   placeholder="Paste your API key" aria-describedby="key-help">
+            <button class="button button-primary" type="submit">Connect key</button>
+            <button id="disconnect" class="button button-quiet" type="button" disabled>Disconnect</button>
+        </form>
+        <p id="key-help" class="field-help">Your key is used only for requests to this service. It is not stored in local storage, cookies, or on a server.</p>
+    </section>
+
+    <div id="status-message" class="status-message" role="status" aria-live="polite" hidden></div>
+
+    <section class="summary-grid" aria-label="Link summary">
+        <article class="summary-card">
+            <span class="summary-label">Your links</span>
+            <strong id="total-links">—</strong>
+            <span class="summary-note">Across all pages</span>
+        </article>
+        <article class="summary-card">
+            <span class="summary-label">Clicks on this page</span>
+            <strong id="page-clicks">—</strong>
+            <span class="summary-note">Lifetime clicks for listed links</span>
+        </article>
+    </section>
+
+    <section class="panel create-panel" aria-labelledby="create-title">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">NEW SHORT LINK</p>
+                <h2 id="create-title">Create a link</h2>
+            </div>
+            <span class="panel-icon" aria-hidden="true">＋</span>
+        </div>
+        <form id="create-form" class="create-form">
+            <label class="form-field destination-field">
+                <span>Destination URL <span class="required">*</span></span>
+                <input name="originalUrl" type="url" required maxlength="2048" placeholder="https://example.com/your-page">
+            </label>
+            <label class="form-field">
+                <span>Custom alias <span class="optional">Optional</span></span>
+                <input name="customAlias" type="text" maxlength="32" pattern="[A-Za-z0-9_-]{3,32}"
+                       placeholder="launch-2026" autocomplete="off">
+            </label>
+            <label class="form-field">
+                <span>Expires at <span class="optional">Optional</span></span>
+                <input name="expiresAt" type="datetime-local">
+            </label>
+            <div class="create-actions">
+                <p class="field-help">Leave the alias blank to generate one automatically.</p>
+                <button class="button button-primary" type="submit" disabled>Create short link <span aria-hidden="true">→</span></button>
+            </div>
+        </form>
+    </section>
+
+    <section class="panel links-panel" aria-labelledby="links-title">
+        <div class="panel-heading links-heading">
+            <div>
+                <p class="eyebrow">LINK LIBRARY</p>
+                <h2 id="links-title">Your links</h2>
+            </div>
+            <button id="refresh" class="button button-quiet" type="button" disabled><span aria-hidden="true">↻</span> Refresh</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th scope="col">Alias</th>
+                    <th scope="col">Destination</th>
+                    <th scope="col">Short link</th>
+                    <th scope="col">Clicks</th>
+                    <th scope="col">Created</th>
+                    <th scope="col"><span class="sr-only">Actions</span></th>
+                </tr>
+                </thead>
+                <tbody id="links-body"></tbody>
+            </table>
+        </div>
+        <div class="pagination">
+            <span id="page-label" class="muted">Page —</span>
+            <div class="pagination-actions">
+                <button id="previous-page" class="button button-quiet button-small" type="button" disabled>← Previous</button>
+                <button id="next-page" class="button button-quiet button-small" type="button" disabled>Next →</button>
+            </div>
+        </div>
+    </section>
+    <p class="page-footnote">Click activity uses the API's configured reporting window. QR PNGs are generated in your browser and contain only the short URL.</p>
+</main>
+
+<footer class="site-footer">
+    <span>Private by design. Your link data stays in your service.</span>
+    <span>Rate-limited URL shortener</span>
+</footer>
+</body>
+</html>

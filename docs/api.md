@@ -16,6 +16,8 @@ Owner keys carry one or more scopes: `links:read` for link listing, metadata, an
 
 Public redirects at `/{alias}` do not require a key. `POST /abuse/reports` is also public and uses the existing per-IP public-request rate limit. Health and Swagger/OpenAPI resources are unauthenticated.
 
+The browser dashboard is served at `/`. It calls the same owner-scoped link endpoints below and keeps the entered API key in tab memory only. QR PNGs are generated locally in the browser from the API's short URL; no API key or destination URL is sent to an external QR service. The local encoder supports short URLs up to 271 UTF-8 bytes.
+
 The rate-limit interceptor applies separate client-IP limits to management requests and public redirects before authentication. When `RATE_LIMIT_API_KEY_MAX_REQUESTS` is greater than zero, authenticated management requests also consume the key's own quota. `X-Request-Id` may be supplied using 1–128 ASCII letters, digits, dot, underscore, or hyphen; a safe value is echoed, otherwise a UUID is generated.
 
 ## Endpoint reference

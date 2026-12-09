@@ -15,6 +15,7 @@ PostgreSQL is the durable source of truth. Redis provides destination caching an
 - Set link expiration, deactivate links, reactivate abuse-disabled links, and purge link analytics.
 - Keep click totals and lifetime metadata while retaining detailed click events for a configurable period.
 - Export UTC daily click statistics as CSV.
+- Use the owner dashboard to create links, view click activity, deactivate links, and download locally generated QR-code PNGs.
 - Create owner-scoped API keys with `links:read`, `links:write`, and `keys:manage` scopes.
 - Issue and revoke key credentials; persistent owner keys expire after 90 days.
 - Report and moderate abusive destinations.
@@ -98,6 +99,10 @@ The configured `API_KEY` is the bootstrap administrator credential. Persisted ow
 | `GET` | `/{alias}` | `302` | Public temporary redirect |
 
 The complete endpoint contract, request fields, scopes, error codes, and headers are documented in [API notes](docs/api.md).
+
+### Owner dashboard
+
+Open `http://localhost:8080/` while the application is running. Connect with an API key to list your links, create short links, view click activity, and deactivate active links. The dashboard keeps the key in tab memory only. Active links also have a QR PNG download; encoding happens in the browser, and only the short URL is included in the QR code. No key or URL is sent to a QR service. The built-in encoder supports short URLs up to 271 UTF-8 bytes.
 
 ### Create a link
 
