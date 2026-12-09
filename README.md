@@ -92,6 +92,8 @@ The configured `API_KEY` is the bootstrap administrator credential. Persisted ow
 | `DELETE` | `/api/v1/keys/{keyId}` | `204` | Revoke an owner key |
 | `POST` | `/abuse/reports` | `202` | Public abuse report |
 | `GET` | `/api/v1/admin/abuse-reports` | `200` | Bootstrap administrator lists reports |
+| `POST` | `/api/v1/admin/abuse-reports/{reportId}/disable` | `204` | Administrator disables a reported link |
+| `POST` | `/api/v1/admin/abuse-reports/{reportId}/dismiss` | `204` | Administrator dismisses a report |
 | `POST` | `/api/v1/admin/abuse-reports/{reportId}/reactivate` | `204` | Administrator reactivates a link |
 | `GET` | `/{alias}` | `302` | Public temporary redirect |
 
@@ -224,7 +226,7 @@ Compose settings are local-development defaults. The application requires non-em
 | `RATE_LIMIT_REDIRECT_MAX_REQUESTS` | `1000` | Redirect requests per resolved client identity |
 | `RATE_LIMIT_API_KEY_MAX_REQUESTS` | `0` | Per-key management quota; `0` disables it |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window size |
-| `RATE_LIMIT_FAIL_OPEN` | `true` | Continue if Redis cannot check a limit |
+| `RATE_LIMIT_FAIL_OPEN` | `false` | Continue if Redis cannot check a limit; otherwise return `503` |
 | `RATE_LIMIT_TRUSTED_PROXIES` | empty | Trusted proxy IP/CIDR entries allowed to supply forwarded IPs |
 | `ANALYTICS_RETENTION_DAYS` | `90` | Age after which individual click events are deleted |
 | `ANALYTICS_RETENTION_CRON` | `0 15 3 * * *` | Click-retention cleanup schedule |
@@ -275,7 +277,7 @@ Save the returned `apiKey` immediately.
 
 The algorithms use incompatible Redis data types. Switching an existing Redis database while limiter state is present can produce `WRONGTYPE` errors. Use a fresh Redis database or deliberately remove only limiter keys before switching.
 
-With `RATE_LIMIT_FAIL_OPEN=true`, Redis outage continues request handling and reports remaining quota as `unavailable`. Set it to `false` for `503 Service Unavailable`.
+By default, Redis outage returns `503 Service Unavailable` because rate limits cannot be enforced. Set `RATE_LIMIT_FAIL_OPEN=true` to continue request handling and report remaining quota as `unavailable`.
 
 Forwarded IP headers are ignored unless the socket peer matches `RATE_LIMIT_TRUSTED_PROXIES`. Configure only controlled proxies that sanitize or append `X-Forwarded-For`.
 
@@ -299,9 +301,9 @@ curl -X POST http://localhost:8080/abuse/reports \
   -d '{"alias":"launch-2026","reason":"The destination is a phishing page"}'
 ```
 
-Reporting stores the report and immediately disables the link. Reporter IP and contact details are not collected.
+Reporting stores a pending report for administrator review and does not change the link's active state. Reporter IP and contact details are not collected.
 
-The bootstrap administrator can list reports at `GET /api/v1/admin/abuse-reports` and reactivate a link at `POST /api/v1/admin/abuse-reports/{reportId}/reactivate`. An owner key with `links:write` can reactivate its own link at `POST /api/v1/links/{alias}/reactivate`.
+The bootstrap administrator can list reports at `GET /api/v1/admin/abuse-reports`, disable a reported link at `POST /api/v1/admin/abuse-reports/{reportId}/disable`, dismiss a report at `POST /api/v1/admin/abuse-reports/{reportId}/dismiss`, or reactivate an abuse-disabled link at `POST /api/v1/admin/abuse-reports/{reportId}/reactivate`. Each decision resolves pending reports for that alias with its resolution and administrator key ID recorded. An owner key with `links:write` can reactivate its own abuse-disabled link at `POST /api/v1/links/{alias}/reactivate`.
 
 ## Testing
 

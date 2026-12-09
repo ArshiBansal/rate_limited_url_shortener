@@ -36,7 +36,7 @@ The cache holds the destination and optional expiry, not a complete link record.
 
 ### Abuse reports
 
-`POST /abuse/reports` is public and passes through the public per-IP rate limiter. The service persists the report and marks the link inactive in one transaction; after commit it invalidates Redis. A bootstrap administrator can list reports and reactivate any abuse-disabled link, while an owner can reactivate their own. Reporter IPs and contact details are not stored.
+`POST /abuse/reports` is public and passes through the public per-IP rate limiter. The service validates the alias and persists a pending report without changing link state. A bootstrap administrator can review reports and choose to disable, dismiss, or reactivate a link; those decisions resolve pending reports for that alias with the action and administrator key ID recorded. An owner can reactivate their own abuse-disabled link. Reporter IPs and contact details are not stored.
 
 ## Data model
 
@@ -82,7 +82,7 @@ erDiagram
 
 Click events have a foreign key to their short link. A scheduled cleanup deletes event rows older than the configured retention period (90 days by default); lifetime aggregates otherwise remain. Explicit owner-scoped purge deletes a link's retained click rows and linked idempotency records, resets lifetime clicks and last-click time, and leaves the link/destination and alias reservation intact. Idempotency records expire after 24 hours.
 
-Public abuse reports are persisted for moderation audit until manually removed. Reporting immediately disables the link; successful owner/admin reactivation resolves pending reports. The report does not collect reporter IP or contact details.
+Public abuse reports are persisted for moderation audit until manually removed. Reports remain pending until an administrator disables the link, dismisses the report, or reactivates an abuse-disabled link; successful owner reactivation also resolves pending reports. The report does not collect reporter IP or contact details.
 
 ### Schema ownership
 
@@ -103,7 +103,7 @@ Both use keys scoped by request kind and resolved client address; an enabled per
 ## Design choices and known consistency limits
 
 - PostgreSQL remains the durable source of truth; Redis cache failures fall back to PostgreSQL.
-- Rate limiting defaults to fail-open. Set `RATE_LIMIT_FAIL_OPEN=false` to reject requests with `503` when Redis cannot enforce a limit.
+- Rate limiting defaults to fail-closed and returns `503` when Redis cannot enforce a limit. Set `RATE_LIMIT_FAIL_OPEN=true` to continue during Redis outages.
 - Request identity uses the socket remote address unless that peer is an explicitly trusted proxy; forwarded headers from any other peer are ignored.
 - Individual click events are pruned on the configured daily schedule; lifetime click counts remain on each link. Click analytics collect no referrer, device, or visitor IP data; rate limiting uses short-lived client-IP buckets in Redis.
 - The bootstrap key creates owners and can moderate abuse reports across owners. Owner keys are hashes returned only at issuance, expire after 90 days, and receive scoped permissions. Only key lifecycle metadata is listed; secrets are never returned again.

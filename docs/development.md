@@ -80,7 +80,7 @@ k6 run -e BASE_URL=http://localhost:8080 \
 |---|---|
 | `mvn` is not recognized | A Maven-based local build cannot run until Maven is available; no wrapper is included. |
 | App startup fails during Flyway | Confirm PostgreSQL is healthy, credentials match, and the database user can create schema objects. |
-| Redis connection warning | Confirm Redis is reachable. Cache operations fall back to PostgreSQL; limiter behavior depends on `RATE_LIMIT_FAIL_OPEN`. |
+| Redis connection warning | Confirm Redis is reachable. Cache operations fall back to PostgreSQL; rate-limited requests return `503` by default if Redis is unavailable. Set `RATE_LIMIT_FAIL_OPEN=true` to favor availability instead. |
 | API returns `401` | Check `API_KEY` and the `Authorization: Bearer ...` header. |
 | API returns `429` | Check the rate-limit settings and `Retry-After` response header. |
 | Testcontainers reports no Docker | Unit tests can still run through Maven; the integration test is skipped when Docker is unavailable. |
