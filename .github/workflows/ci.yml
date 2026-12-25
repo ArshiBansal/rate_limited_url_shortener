@@ -18,5 +18,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+      - name: Frontend tests
+        run: node --test tests/dashboard-api.test.mjs tests/qr-code.test.mjs
       - name: Test
         run: mvn --batch-mode verify
