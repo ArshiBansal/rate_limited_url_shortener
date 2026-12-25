@@ -1,5 +1,6 @@
 package com.example.shortener;
 
+import com.example.shortener.repository.AbuseReportRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -16,10 +17,15 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.util.UUID;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -58,6 +64,9 @@ class LinkApiIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private AbuseReportRepository abuseReports;
 
     @Test
     void createsRedirectsAndRecordsAnalytics() throws Exception {
@@ -388,6 +397,29 @@ class LinkApiIntegrationTest {
     }
 
     @Test
+    void abuseReportRetentionDeletesResolvedReportsButPreservesPendingReports() throws Exception {
+        String resolvedAlias = "old-" + UUID.randomUUID().toString().substring(0, 8);
+        String pendingAlias = "new-" + UUID.randomUUID().toString().substring(0, 8);
+        createLink(resolvedAlias);
+        createLink(pendingAlias);
+
+        long resolvedReportId = submitAbuseReport(resolvedAlias);
+        long pendingReportId = submitAbuseReport(pendingAlias);
+        mockMvc.perform(post("/api/v1/admin/abuse-reports/" + resolvedReportId + "/reactivate")
+                        .header("Authorization", "Bearer " + API_KEY))
+                .andExpect(status().isNoContent());
+        jdbcTemplate.update(
+                "UPDATE abuse_reports SET resolved_at = ? WHERE id = ?",
+                Timestamp.from(Instant.now().minus(Duration.ofDays(30))),
+                resolvedReportId);
+
+        assertEquals(1, abuseReports.deleteResolvedBefore(Instant.now().minus(Duration.ofDays(1))));
+
+        assertFalse(abuseReports.existsById(resolvedReportId));
+        assertEquals("PENDING", abuseReports.findById(pendingReportId).orElseThrow().getStatus());
+    }
+
+    @Test
     void idempotentAndBulkCreationWorkThroughTheApi() throws Exception {
         String idempotencyKey = "api-" + UUID.randomUUID();
         String request = "{\"originalUrl\":\"https://example.com/retry\"}";
@@ -427,5 +459,26 @@ class LinkApiIntegrationTest {
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    private void createLink(String alias) throws Exception {
+        mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"originalUrl":"https://example.com/retention","customAlias":"%s"}
+                                """.formatted(alias)))
+                .andExpect(status().isCreated());
+    }
+
+    private long submitAbuseReport(String alias) throws Exception {
+        String response = mockMvc.perform(post("/abuse/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"alias":"%s","reason":"Retention test"}
+                                """.formatted(alias)))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(response).get("reportId").asLong();
     }
 }

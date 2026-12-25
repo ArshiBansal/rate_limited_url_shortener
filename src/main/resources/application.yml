@@ -56,6 +56,12 @@ app:
   analytics:
     retention-days: ${ANALYTICS_RETENTION_DAYS:90}
     retention-cron: ${ANALYTICS_RETENTION_CRON:0 15 3 * * *}
+  abuse-report:
+    retention-days: ${ABUSE_REPORT_RETENTION_DAYS:0}
+  api-key:
+    audit-retention-days: ${API_KEY_AUDIT_RETENTION_DAYS:0}
+  audit-retention:
+    cron: ${AUDIT_RETENTION_CRON:0 45 3 * * *}
   rate-limit:
     algorithm: ${RATE_LIMIT_ALGORITHM:fixed-window}
     management-max-requests: ${RATE_LIMIT_MANAGEMENT_MAX_REQUESTS:${RATE_LIMIT_MAX_REQUESTS:100}}

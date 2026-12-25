@@ -34,6 +34,12 @@ All published service ports bind to `127.0.0.1` by default. The `APP_BIND_ADDRES
 
 The dashboard is provisioned from `deployments/observability/grafana`. It charts request rate and p95 latency, redirect p95 latency, 429 rate, JVM heap, active database connections, and PostgreSQL/Redis failure counters. HTTP metrics use route templates and status codes; Redis failure metrics use a fixed `operation` set (`cache_read`, `cache_write`, `cache_invalidation`, `rate_limit`). Aliases, API keys, URLs, and client IPs are never metric labels. The health endpoints are excluded from the request limiter; management API routes, redirects, and public abuse reports are limited.
 
+### Production profile and management access
+
+For a non-local deployment, activate Spring's `production` profile (for example, set `SPRING_PROFILES_ACTIVE=production`). It makes rate limiting fail closed when Redis is unavailable, moves Actuator to `MANAGEMENT_PORT` (8081 by default), and exposes only health and the Prometheus scrape endpoint there. Configure Prometheus to scrape the app's management port at `/actuator/prometheus`.
+
+The management endpoints do not provide authentication. Do not publish or route the management port from the public network; allow it only on a private monitoring/control-plane network. The regular application port can be routed through the intended ingress separately. Production must set `REDIS_PASSWORD` from a secret provider and configure the Redis server with the same secret. The profile intentionally fails configuration resolution if `REDIS_PASSWORD` is absent. The local Compose stack remains unauthenticated for Redis and is for trusted development use only; it is not a production deployment template.
+
 ## Failure behavior
 
 | Failure | Current response |
@@ -48,13 +54,15 @@ The dashboard is provisioned from `deployments/observability/grafana`. It charts
 
 Use the fail-open setting deliberately: it favors availability over enforcing a request cap during Redis outages. The default fail-closed policy favors request control but makes Redis availability part of the request path.
 
+The `production` profile sets `RATE_LIMIT_FAIL_OPEN=false`; local defaults remain fail-open.
+
 ## Data safety and recovery
 
 - Link records and click events live in PostgreSQL; Redis is rebuildable cache/rate-limit state.
 - The `postgres-backup` Compose service writes a custom-format dump immediately on startup, checks its archive and restores it into a temporary verification database, then repeats every `BACKUP_INTERVAL_SECONDS` (daily by default). It removes verified dumps older than `BACKUP_RETENTION_DAYS` (seven days by default).
 - The backup container writes a last-success timestamp only after restore verification succeeds. Its Docker healthcheck becomes unhealthy if no verified backup completes within `2 * BACKUP_INTERVAL_SECONDS + 60` seconds. Inspect with `docker compose -f deployments/docker-compose.yml ps` and `docker compose -f deployments/docker-compose.yml logs postgres-backup`; failures include separate dump, archive, and restore-check diagnostics.
 - A daily scheduled job deletes `link_clicks` events older than `ANALYTICS_RETENTION_DAYS` (90 days by default). Lifetime counts on `short_links` remain until `DELETE /api/v1/links/{alias}/data`, which also deletes linked idempotency records, resets the aggregate and last-click timestamp, and retains the destination and alias reservation. Soft deactivation does not delete analytics. Idempotency rows are otherwise retained for 24 hours.
-- Abuse-report reasons and API-key audit events have no automatic retention job; treat them as durable audit data and remove them manually when appropriate. Abuse-report reasons should not contain reporter contact details.
+- Resolved abuse reports and API-key audit events can be retained for configurable periods. Set `ABUSE_REPORT_RETENTION_DAYS` and `API_KEY_AUDIT_RETENTION_DAYS` independently; both default to `0`, which disables cleanup. Positive values delete records older than their respective day counts on the schedule in `AUDIT_RETENTION_CRON` (03:45 daily by default). Pending abuse reports are never deleted by this job. The same variables are passed through by Compose, with cleanup disabled by default. Abuse-report reasons should not contain reporter contact details.
 - Persisted API keys expire after 90 days; the migration gives existing keys a 90-day rotation period from rollout. The configured bootstrap `API_KEY` is environment-managed and does not expire through the database.
 - Backups live in a separate named Docker volume and are not a substitute for off-host copies. Protect backup data and do not commit it.
 - Do not use `docker compose ... down -v` unless you intend to delete the local database and observability volumes.
@@ -77,7 +85,7 @@ For an actual recovery, stop the app, take an additional copy of the current dat
 
 ## Secrets and network exposure
 
-The application has no built-in API-key default and fails to start when `API_KEY` is unset or blank. The configured key is the bootstrap administrator credential; protect it because it can create owners. Compose supplies explicit local-only credentials for convenience; replace them with unique secrets and configure Redis authentication before any remote deployment.
+The application has no built-in API-key default and fails to start when `API_KEY` is unset or blank. The configured key is the bootstrap administrator credential; protect it because it can create owners. Compose supplies explicit local-only credentials for convenience; replace them with unique secrets before any remote deployment. With the `production` profile, inject `REDIS_PASSWORD` through a secret provider and configure the Redis server with the matching password. Do not commit credentials or secrets to the repository.
 
 Compose ports are loopback-bound by default. Restrict services to trusted interfaces/networks or put the app behind a TLS-terminating reverse proxy before remote access. Rate limiting ignores forwarded headers unless the proxy's socket IP/CIDR is listed in `RATE_LIMIT_TRUSTED_PROXIES`. Configure only trusted proxies that sanitize or correctly append `X-Forwarded-For`; otherwise spoofed headers could bypass per-client limits.
 
