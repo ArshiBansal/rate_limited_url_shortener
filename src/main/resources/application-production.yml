@@ -1,0 +1,16 @@
+spring:
+  data:
+    redis:
+      password: ${REDIS_PASSWORD}
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+
+app:
+  rate-limit:
+    fail-open: false
