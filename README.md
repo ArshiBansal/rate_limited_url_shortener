@@ -1,5 +1,3 @@
-# URL Shortener
-
 <p align="center">
   <img src="assets/shortener-typing.svg" alt="Short URL service technology banner" width="100%">
 </p>
