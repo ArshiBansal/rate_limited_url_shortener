@@ -1,5 +1,6 @@
 import { createApiClient } from "./api-client.mjs";
 import { downloadQrPng } from "./qr-code.mjs";
+import { isCurrentStatsRequest } from "./stats-request.mjs";
 
 const state = {
     client: null,
@@ -11,6 +12,7 @@ const state = {
     statsAlias: null,
     statsLoading: false,
     statsData: null,
+    statsRequestId: 0,
     message: "",
     messageType: "info"
 };
@@ -210,6 +212,8 @@ async function loadLinks(page = state.page) {
         state.page = page;
         state.pageData = pageData;
         state.statsAlias = null;
+        state.statsRequestId += 1;
+        state.statsLoading = false;
         state.statsData = null;
         return true;
     } catch (error) {
@@ -227,29 +231,34 @@ async function loadLinks(page = state.page) {
 
 async function toggleStats(alias) {
     if (state.statsAlias === alias) {
+        state.statsRequestId += 1;
         state.statsAlias = null;
+        state.statsLoading = false;
         state.statsData = null;
         renderLinks();
         return;
     }
+    const requestId = ++state.statsRequestId;
     state.statsAlias = alias;
     state.statsData = null;
     state.statsLoading = true;
     renderLinks();
     const client = state.client;
     const generation = state.generation;
+    const isCurrentRequest = () =>
+        isCurrentStatsRequest(state, client, generation, requestId);
     try {
         const statsData = await client.getStats(alias);
-        if (generation === state.generation && client === state.client && state.statsAlias === alias) {
+        if (isCurrentRequest() && state.statsAlias === alias) {
             state.statsData = statsData;
         }
     } catch (error) {
-        if (generation === state.generation && client === state.client) {
+        if (isCurrentRequest() && state.statsAlias === alias) {
             setMessage(error.message || "Unable to load click activity.", "error");
             state.statsAlias = null;
         }
     } finally {
-        if (generation === state.generation) {
+        if (isCurrentRequest()) {
             state.statsLoading = false;
             renderLinks();
         }
@@ -290,6 +299,10 @@ keyForm.addEventListener("submit", async (event) => {
     state.client = null;
     state.page = 0;
     state.pageData = null;
+    state.statsRequestId += 1;
+    state.statsAlias = null;
+    state.statsLoading = false;
+    state.statsData = null;
     state.loading = true;
     keyInput.value = "";
     setMessage("Checking the API key…");
@@ -320,6 +333,7 @@ disconnectButton.addEventListener("click", () => {
     state.client = null;
     state.page = 0;
     state.pageData = null;
+    state.statsRequestId += 1;
     state.statsAlias = null;
     state.statsData = null;
     state.loading = false;

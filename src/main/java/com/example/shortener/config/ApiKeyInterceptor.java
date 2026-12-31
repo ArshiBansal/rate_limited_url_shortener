@@ -43,8 +43,10 @@ public class ApiKeyInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
         String authorization = request.getHeader("Authorization");
-        String provided = authorization != null && authorization.startsWith("Bearer ")
-                ? authorization.substring("Bearer ".length())
+        String bearerPrefix = "Bearer ";
+        String provided = authorization != null
+                && authorization.regionMatches(true, 0, bearerPrefix, 0, bearerPrefix.length())
+                ? authorization.substring(bearerPrefix.length())
                 : "";
         if (MessageDigest.isEqual(expectedKey, provided.getBytes(StandardCharsets.UTF_8))) {
             request.setAttribute(ApiKeyPrincipal.REQUEST_ATTRIBUTE,

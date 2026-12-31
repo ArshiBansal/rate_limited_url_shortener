@@ -27,11 +27,14 @@ public interface ShortLinkRepository extends JpaRepository<ShortLink, String> {
 
     @Modifying
     @Transactional
-    @Query("""
-            update ShortLink link
-            set link.clickCount = link.clickCount + 1,
-                link.lastClickedAt = :clickedAt
-            where link.alias = :alias
-            """)
+    @Query(value = """
+            update short_links
+            set click_count = click_count + 1,
+                last_clicked_at = case
+                    when last_clicked_at is null or last_clicked_at < :clickedAt then :clickedAt
+                    else last_clicked_at
+                end
+            where alias = :alias
+            """, nativeQuery = true)
     int recordClick(@Param("alias") String alias, @Param("clickedAt") Instant clickedAt);
 }

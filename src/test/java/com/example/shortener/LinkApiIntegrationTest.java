@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,6 +68,38 @@ class LinkApiIntegrationTest {
 
     @Autowired
     private AbuseReportRepository abuseReports;
+
+    @Test
+    void acceptsBearerSchemeCaseInsensitively() throws Exception {
+        mockMvc.perform(get("/api/v1/links")
+                        .header("Authorization", "bEaReR " + API_KEY))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void redirectNeverMovesLastClickedAtBackward() throws Exception {
+        String alias = "it-" + UUID.randomUUID().toString().substring(0, 8);
+        String request = """
+                {"originalUrl":"https://example.com/monotonic-click","customAlias":"%s"}
+                """.formatted(alias);
+        mockMvc.perform(post("/api/v1/links")
+                        .header("Authorization", "Bearer " + API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isCreated());
+
+        Instant laterClick = Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.MICROS);
+        jdbcTemplate.update("UPDATE short_links SET last_clicked_at = ? WHERE alias = ?",
+                Timestamp.from(laterClick), alias);
+
+        mockMvc.perform(get("/" + alias)).andExpect(status().isFound());
+
+        Timestamp persisted = jdbcTemplate.queryForObject(
+                "SELECT last_clicked_at FROM short_links WHERE alias = ?",
+                Timestamp.class,
+                alias);
+        assertEquals(laterClick, persisted.toInstant());
+    }
 
     @Test
     void createsRedirectsAndRecordsAnalytics() throws Exception {
