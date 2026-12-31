@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 176" role="img" aria-labelledby="title description">
+  <title id="title">Bash code card creating team-a with links:read, links:write, and keys:manage scopes using the bootstrap key</title>
+  <desc id="description">Bash code card creating team-a with links:read, links:write, and keys:manage scopes using the bootstrap key.</desc>
+  <style>
+    text { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace; font-size: 13px; }
+    .label { fill: #b9c9dc; font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; }
+    .command { fill: #8fc7b3; } .flag { fill: #72a9cf; } .variable { fill: #9bc5eb; }
+    .string { fill: #a9d8bd; } .plain { fill: #dce8f5; } .punctuation { fill: #9fb4cc; }
+  </style>
+  <rect x="1" y="1" width="1098" height="174" rx="16" fill="#0b1425" stroke="#294361" stroke-width="2"/>
+  <path d="M17 1h1066a16 16 0 0 1 16 16v35H1V17A16 16 0 0 1 17 1z" fill="#172b4d"/>
+  <circle cx="23" cy="25" r="5" fill="#6c879f"/><circle cx="42" cy="25" r="5" fill="#72a9cf"/><circle cx="61" cy="25" r="5" fill="#8fc7b3"/>
+  <text x="82" y="29" class="label">10 / CREATE AN OWNER / BASH</text>
+  <text class="code-line" x="30" y="80" xml:space="preserve"><tspan class="command">curl</tspan><tspan class="plain"> </tspan><tspan class="flag">-X</tspan><tspan class="plain"> </tspan><tspan class="plain">POST</tspan><tspan class="plain"> </tspan><tspan class="plain">http</tspan><tspan class="punctuation">:</tspan><tspan class="plain">/</tspan><tspan class="plain">/</tspan><tspan class="plain">localhost</tspan><tspan class="punctuation">:</tspan><tspan class="plain">8</tspan><tspan class="plain">0</tspan><tspan class="plain">8</tspan><tspan class="plain">0</tspan><tspan class="plain">/</tspan><tspan class="plain">api</tspan><tspan class="plain">/</tspan><tspan class="plain">v1</tspan><tspan class="plain">/</tspan><tspan class="plain">users</tspan><tspan class="plain"> </tspan><tspan class="punctuation">\</tspan></text>
+<text class="code-line" x="30" y="101" xml:space="preserve"><tspan class="plain">  </tspan><tspan class="flag">-H</tspan><tspan class="plain"> </tspan><tspan class="string">"Authorization: Bearer $API_KEY"</tspan><tspan class="plain"> </tspan><tspan class="punctuation">\</tspan></text>
+<text class="code-line" x="30" y="122" xml:space="preserve"><tspan class="plain">  </tspan><tspan class="flag">-H</tspan><tspan class="plain"> </tspan><tspan class="string">"Content-Type: application/json"</tspan><tspan class="plain"> </tspan><tspan class="punctuation">\</tspan></text>
+<text class="code-line" x="30" y="143" xml:space="preserve"><tspan class="plain">  </tspan><tspan class="flag">-d</tspan><tspan class="plain"> </tspan><tspan class="string">'{"name":"team-a","scopes":["links:read","links:write","keys:manage"]}'</tspan></text>
+</svg>
