@@ -6,6 +6,13 @@ A Java REST service for creating short links, managing owners and API keys, limi
 
 PostgreSQL is the durable source of truth. Redis provides destination caching and atomic request-rate tracking.
 
+> *Create with confidence. Redirect quickly. Keep the data and the keys under your control.*
+
+> [!IMPORTANT]
+> **Start here:** run the full local stack with Docker Compose, open the dashboard at `http://localhost:8080/`, and use the sample API key shown below. The sample credentials are for trusted local development only.
+
+**Explore:** [Quick start](#quick-start) · [API](#api-overview) · [Architecture](#architecture) · [Configuration](#configuration) · [Security](#security-and-deployment)
+
 ## Features
 
 - Create generated seven-character Base62 aliases or owner-approved custom aliases.
@@ -34,6 +41,10 @@ PostgreSQL is the durable source of truth. Redis provides destination caching an
 | Tests | JUnit, MockMvc, Testcontainers, k6 |
 | CI | GitHub Actions |
 
+<p align="center">
+  <img src="assets/url-shortener-tech-stack.svg" alt="Java, Spring Boot, PostgreSQL, Redis, Docker Compose, Prometheus, and Grafana" width="100%">
+</p>
+
 ## Architecture
 
 <p align="center">
@@ -43,20 +54,46 @@ PostgreSQL is the durable source of truth. Redis provides destination caching an
 ### Request flow
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {
+  "primaryColor": "#dce8f5",
+  "primaryTextColor": "#172b4d",
+  "primaryBorderColor": "#365f91",
+  "lineColor": "#476a78",
+  "secondaryColor": "#dcefe8",
+  "tertiaryColor": "#e7e2f2",
+  "fontFamily": "ui-sans-serif, system-ui, sans-serif"
+}}}%%
 flowchart LR
-    Client --> Limit{"Rate limit"}
-    Limit -->|"Over limit"| R429["429 Too Many Requests"]
-    Limit -->|"Allowed"| Auth{"API key"}
-    Auth -->|"Missing or invalid"| R401["401 Unauthorized"]
-    Auth -->|"Valid and in scope"| Service["Link service"]
-    Service --> Database[("PostgreSQL")]
-    Service --> Redis[("Redis cache / limiter")]
+    Client["Browser or API client"] --> MgmtLimit{"Management quota"}
+    MgmtLimit -->|"Exceeded"| R429["429 Too Many Requests"]
+    MgmtLimit -->|"Allowed"| Auth{"Bearer API key"}
+    Auth -->|"Invalid"| R401["401 Unauthorized"]
+    Auth -->|"Valid and authorized"| Service["Spring Boot service"]
+    Service <-->|"Links, owners, clicks"| Database[("PostgreSQL")]
+    Service <-->|"Cache and atomic limits"| Redis[("Redis")]
 
-    Public["Public redirect"] --> PublicLimit{"Public rate limit"}
-    PublicLimit --> Redis
-    PublicLimit -->|"Allowed"| Cache{"Destination cache"}
-    Cache -->|"Miss"| Database
-    Cache -->|"Hit"| Redirect["302 with no-store"]
+    Visitor["Redirect visitor"] --> RedirectLimit{"Redirect quota"}
+    RedirectLimit -->|"Exceeded"| R429
+    RedirectLimit -->|"Allowed"| Cache{"Destination cached?"}
+    Cache -->|"Miss: verify and load"| Database
+    Database -->|"Active destination"| Cache
+    Cache -->|"Hit"| Redirect["302 · Cache-Control: no-store"]
+
+    Service -.->|"Actuator scrape"| Prometheus["Prometheus"]
+    Prometheus -->|"PromQL"| Grafana["Grafana"]
+
+    classDef client fill:#edf3fa,stroke:#42658a,color:#172b4d
+    classDef service fill:#dce8f5,stroke:#365f91,color:#172b4d
+    classDef data fill:#dcefe8,stroke:#39745b,color:#172b4d
+    classDef cache fill:#e7e2f2,stroke:#625486,color:#172b4d
+    classDef observe fill:#e4edf0,stroke:#476a78,color:#172b4d
+    classDef reject fill:#f2e4e4,stroke:#8a4c4c,color:#402d35
+    class Client,Visitor client
+    class Service,Auth,MgmtLimit,RedirectLimit,Cache service
+    class Database,Redis data
+    class Prometheus,Grafana observe
+    class R429,R401 reject
+    class Redirect cache
 ```
 
 Management routes are checked with a client-address limit and, when enabled, an additional per-key limit. Public redirects are also limited, but do not require authentication.
@@ -100,7 +137,7 @@ The complete endpoint contract, request fields, scopes, error codes, and headers
 
 ### Owner dashboard
 
-Open `http://localhost:8080/` while the application is running. Connect with an API key to list your links, create short links, view click activity, and deactivate active links. The dashboard keeps the key in tab memory only. Active links also have a QR PNG download; encoding happens in the browser, and only the short URL is included in the QR code. No key or URL is sent to a QR service. The built-in encoder supports short URLs up to 271 UTF-8 bytes.
+Open `http://localhost:8080/` while the application is running. Connect with an API key to list your links, create short links, view click activity, and deactivate active links. **Key handling:** <ins>the dashboard keeps the key in tab memory only</ins>—not ~~localStorage~~ or cookies. Active links also have a QR PNG download; encoding happens in the browser, and only the short URL is included in the QR code. No key or URL is sent to a QR service. The built-in encoder supports short URLs up to 271 UTF-8 bytes.
 
 ### Create a link
 
@@ -166,8 +203,8 @@ docker compose -f deployments/docker-compose.yml up --build
 |---|---|---|
 | API | `http://localhost:8080` | API key `local-only-api-key-change-before-deployment` |
 | Swagger UI | `http://localhost:8080/swagger-ui.html` | Service documentation |
-| Prometheus metrics | `http://localhost:8081/actuator/prometheus` | No API key |
-| Health probes | `/actuator/health/liveness`, `/actuator/health/readiness` | No API key |
+| Prometheus metrics | `http://localhost:8081/actuator/prometheus` | Management port; no API key |
+| Health probes | `http://localhost:8081/actuator/health/liveness`, `/actuator/health/readiness` | Management port; no API key |
 | Prometheus | `http://localhost:9090` | No local authentication |
 | Grafana | `http://localhost:3000` | `admin` / local-only password |
 | PostgreSQL | `localhost:5432` | Database `shortener`, user `shortener` |
@@ -180,6 +217,9 @@ docker compose -f deployments/docker-compose.yml down
 ```
 
 `down -v` deletes PostgreSQL, backup, Prometheus, and Grafana volume data. Do not use it unless that data can be discarded.
+
+> [!WARNING]
+> **Keep the management port private.** Actuator health and metrics are served on `MANAGEMENT_PORT` (8081 in Compose by default). Do not expose this port to the public internet.
 
 ### Run the application from Maven
 
@@ -213,9 +253,12 @@ The application validates the database schema and applies pending Flyway migrati
 
 Compose settings are local-development defaults. The application requires non-empty `API_KEY`, `DATABASE_USERNAME`, and `DATABASE_PASSWORD` values.
 
+The API listens on `PORT` (8080 by default). Actuator uses `MANAGEMENT_PORT`: the Compose stack defaults it to 8081 and configures Prometheus to follow that value; without Compose, the regular application profile defaults it to 8080, matching the API's default port. The production profile defaults it to 8081.
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `8080` | HTTP server port |
+| `MANAGEMENT_PORT` | `8081` in Compose; otherwise `8080` (or `8081` with the production profile) | Actuator port; Compose also points Prometheus at this port |
 | `APP_BIND_ADDRESS` | `127.0.0.1` | Compose loopback publish address |
 | `API_KEY` | none, required | Bootstrap administrator credential |
 | `PUBLIC_BASE_URL` | `http://localhost:8080` | Origin used in `shortUrl` responses |
@@ -233,6 +276,9 @@ Compose settings are local-development defaults. The application requires non-em
 | `RATE_LIMIT_TRUSTED_PROXIES` | empty | Trusted proxy IP/CIDR entries allowed to supply forwarded IPs |
 | `ANALYTICS_RETENTION_DAYS` | `90` | Age after which individual click events are deleted |
 | `ANALYTICS_RETENTION_CRON` | `0 15 3 * * *` | Click-retention cleanup schedule |
+| `ABUSE_REPORT_RETENTION_DAYS` | `0` | Retain resolved abuse reports indefinitely when `0` |
+| `API_KEY_AUDIT_RETENTION_DAYS` | `0` | Retain API-key audit events indefinitely when `0` |
+| `AUDIT_RETENTION_CRON` | `0 45 3 * * *` | Resolved-report and key-audit cleanup schedule |
 | `BACKUP_INTERVAL_SECONDS` | `86400` | PostgreSQL dump and verification cadence |
 | `BACKUP_RETENTION_DAYS` | `7` | Retention for verified backup archives |
 | `GRAFANA_ADMIN_USER` | `admin` | Grafana administrator username |
@@ -248,6 +294,13 @@ export DATABASE_PASSWORD='replace-with-a-strong-password'
 export GRAFANA_ADMIN_PASSWORD='replace-with-a-strong-password'
 docker compose -f deployments/docker-compose.yml up --build
 ```
+
+### Production profile
+
+For deployments outside trusted local development, activate the production profile and provide `REDIS_PASSWORD` through your secret manager. The profile fails configuration resolution if the password is missing, fails closed when Redis cannot enforce a limit, and exposes only health and Prometheus Actuator endpoints on the management port.
+
+> [!CAUTION]
+> <ins>Keep `MANAGEMENT_PORT` on a private monitoring/control-plane network.</ins> It has no endpoint authentication; do not route it from the public internet. See [production operations guidance](docs/operations.md#production-profile-and-management-access) before deployment.
 
 ## Authentication and key scopes
 
@@ -289,6 +342,7 @@ Forwarded IP headers are ignored unless the socket peer matches `RATE_LIMIT_TRUS
 - `short_links` stores alias, destination, owner, timestamps, active state, abuse state, lifetime count, and last-click time.
 - `link_clicks` stores timestamped click events.
 - The scheduled retention job removes events older than `ANALYTICS_RETENTION_DAYS`; lifetime counters remain.
+- Soft-deactivation does not ~~delete~~ a link. An explicit data purge clears click history and idempotency records while keeping the alias and destination.
 - Stats ranges are limited to 366 UTC days.
 - CSV export contains only daily click counts.
 - Explicit link-data purge resets lifetime analytics and removes associated click events and idempotency records.
