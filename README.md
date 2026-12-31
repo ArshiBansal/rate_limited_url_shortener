@@ -1,26 +1,26 @@
 <p align="center">
-  <img src="assets/shortener-typing.svg" alt="Short URL service technology banner" width="100%">
+  <img src="assets/shortener-typing.svg" alt="Navy and teal URL shortener banner: Short links. Secure control. Clear insights. A short URL flows through rate limiting to analytics." width="100%">
 </p>
 
 A Java REST service for creating short links, managing owners and API keys, limiting requests, serving temporary redirects, recording click analytics, and moderating abuse reports.
 
-PostgreSQL is the durable source of truth. Redis provides destination caching and atomic request-rate tracking.
+PostgreSQL is the **durable source of truth**; Redis provides destination caching and atomic request-rate tracking. *The database keeps the books; Redis keeps the fast lane moving.*
 
 > *Create with confidence. Redirect quickly. Keep the data and the keys under your control.*
 
 > [!IMPORTANT]
 > **Start here:** run the full local stack with Docker Compose, open the dashboard at `http://localhost:8080/`, and use the sample API key shown below. The sample credentials are for trusted local development only.
 
-**Explore:** [Quick start](#quick-start) · [API](#api-overview) · [Architecture](#architecture) · [Configuration](#configuration) · [Security](#security-and-deployment)
+**Explore:** [05 Quick start](#05-quick-start) · [04 API overview](#04-api-overview) · [03 How it works](#03-how-it-works) · [06 Configuration](#06-configure-your-deployment) · [13 Safe deployment](#13-deploy-safely)
 
-## Features
+## 01· Features at a glance
 
-- Create generated seven-character Base62 aliases or owner-approved custom aliases.
+- Create generated **seven-character Base62 aliases** or owner-approved custom aliases.
 - Validate absolute HTTP/HTTPS destinations and reject URL user-info.
 - Set link expiration, deactivate links, reactivate abuse-disabled links, and purge link analytics.
 - Keep click totals and lifetime metadata while retaining detailed click events for a configurable period.
 - Export UTC daily click statistics as CSV.
-- Use the owner dashboard to create links, view click activity, deactivate links, and download locally generated QR-code PNGs.
+- Use the owner dashboard to create links, view click activity, deactivate links, and download **locally generated QR-code PNGs**.
 - Create owner-scoped API keys with `links:read`, `links:write`, and `keys:manage` scopes.
 - Issue and revoke key credentials; persistent owner keys expire after 90 days.
 - Report and moderate abusive destinations.
@@ -28,7 +28,7 @@ PostgreSQL is the durable source of truth. Redis provides destination caching an
 - Expose health, Prometheus, Swagger, and JSON structured-log signals.
 - Run PostgreSQL, Redis, Prometheus, Grafana, and verified database backups with Docker Compose.
 
-## Technology
+## 02· Technology stack
 
 | Area | Technology |
 |---|---|
@@ -45,7 +45,7 @@ PostgreSQL is the durable source of truth. Redis provides destination caching an
   <img src="assets/url-shortener-tech-stack.svg" alt="Java, Spring Boot, PostgreSQL, Redis, Docker Compose, Prometheus, and Grafana" width="100%">
 </p>
 
-## Architecture
+## 03· How it works
 
 <p align="center">
   <img src="assets/url-shortener-architecture.svg" alt="URL Shortener architecture diagram" width="100%">
@@ -55,12 +55,17 @@ PostgreSQL is the durable source of truth. Redis provides destination caching an
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {
-  "primaryColor": "#dce8f5",
-  "primaryTextColor": "#172b4d",
-  "primaryBorderColor": "#365f91",
-  "lineColor": "#476a78",
-  "secondaryColor": "#dcefe8",
-  "tertiaryColor": "#e7e2f2",
+  "background": "#0b1425",
+  "primaryColor": "#1a3654",
+  "primaryTextColor": "#e5edf7",
+  "primaryBorderColor": "#5f8cb7",
+  "lineColor": "#83b4b6",
+  "secondaryColor": "#173c3b",
+  "secondaryTextColor": "#e5edf7",
+  "tertiaryColor": "#292944",
+  "tertiaryTextColor": "#e5edf7",
+  "textColor": "#e5edf7",
+  "edgeLabelBackground": "#172b4d",
   "fontFamily": "ui-sans-serif, system-ui, sans-serif"
 }}}%%
 flowchart LR
@@ -82,12 +87,12 @@ flowchart LR
     Service -.->|"Actuator scrape"| Prometheus["Prometheus"]
     Prometheus -->|"PromQL"| Grafana["Grafana"]
 
-    classDef client fill:#edf3fa,stroke:#42658a,color:#172b4d
-    classDef service fill:#dce8f5,stroke:#365f91,color:#172b4d
-    classDef data fill:#dcefe8,stroke:#39745b,color:#172b4d
-    classDef cache fill:#e7e2f2,stroke:#625486,color:#172b4d
-    classDef observe fill:#e4edf0,stroke:#476a78,color:#172b4d
-    classDef reject fill:#f2e4e4,stroke:#8a4c4c,color:#402d35
+    classDef client fill:#172b4d,stroke:#527ea7,color:#e5edf7
+    classDef service fill:#1a3654,stroke:#5f8cb7,color:#e5edf7
+    classDef data fill:#173c3b,stroke:#579b85,color:#e5edf7
+    classDef cache fill:#292944,stroke:#877cb3,color:#e5edf7
+    classDef observe fill:#193746,stroke:#5a8c9a,color:#e5edf7
+    classDef reject fill:#34334c,stroke:#8985b0,color:#eef0f7
     class Client,Visitor client
     class Service,Auth,MgmtLimit,RedirectLimit,Cache service
     class Database,Redis data
@@ -96,17 +101,15 @@ flowchart LR
     class Redirect cache
 ```
 
-Management routes are checked with a client-address limit and, when enabled, an additional per-key limit. Public redirects are also limited, but do not require authentication.
+Management routes have a **client-address limit** and, when enabled, an additional per-key limit. Public redirects have their own quota, but do not require authentication.
 
 See [architecture notes](docs/architecture.md) for data flow, consistency behavior, cache lifetimes, and Redis algorithm details.
 
-## API overview
+## 04· API overview
 
 All `/api/v1/**` routes require:
 
-```http
-Authorization: Bearer <API_KEY>
-```
+<p><img src="assets/readme-http-auth.svg" alt="HTTP code card showing the Bearer authorization header with an API key placeholder." width="100%"></p>
 
 The configured `API_KEY` is the bootstrap administrator credential. Persisted owner keys are scoped and stored only as SHA-256 hashes.
 
@@ -135,51 +138,25 @@ The configured `API_KEY` is the bootstrap administrator credential. Persisted ow
 
 The complete endpoint contract, request fields, scopes, error codes, and headers are documented in [API notes](docs/api.md).
 
-### Owner dashboard
+### Manage links in the dashboard
 
-Open `http://localhost:8080/` while the application is running. Connect with an API key to list your links, create short links, view click activity, and deactivate active links. **Key handling:** <ins>the dashboard keeps the key in tab memory only</ins>—not ~~localStorage~~ or cookies. Active links also have a QR PNG download; encoding happens in the browser, and only the short URL is included in the QR code. No key or URL is sent to a QR service. The built-in encoder supports short URLs up to 271 UTF-8 bytes.
+Open `http://localhost:8080/` while the application is running. Connect with an API key to list your links, create short links, view click activity, and deactivate active links. **Key handling:** <ins>the dashboard keeps the key in tab memory only</ins>—not ~~localStorage~~ or cookies. Active links also have a QR PNG download; encoding happens in the browser, and only the short URL is included in the QR code. No key or URL is sent to a QR service; the browser handles the job without a scenic internet detour. The built-in encoder supports short URLs up to 271 UTF-8 bytes.
 
-### Create a link
+### Create a short link
 
-```bash
-export API_KEY='local-only-api-key-change-before-deployment'
-
-curl -i -X POST http://localhost:8080/api/v1/links \
-  -H "Authorization: Bearer $API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "originalUrl": "https://example.com/a/long/path",
-    "customAlias": "launch-2026",
-    "expiresAt": "2027-01-01T00:00:00Z"
-  }'
-```
+<p><img src="assets/readme-create-link.svg" alt="Bash code card exporting the sample API key and sending a short-link request with destination, alias, and expiry." width="100%"></p>
 
 Use a custom alias between 3 and 32 characters, or omit `customAlias` to generate a seven-character Base62 alias. Omit `expiresAt` for a link that does not expire.
 
 Send `Idempotency-Key: <1-128-safe-ASCII-characters>` on create requests to make retries safe for 24 hours.
 
-### Read, deactivate, and redirect
+### Inspect, deactivate, and test redirects
 
-```bash
-curl -H "Authorization: Bearer $API_KEY" \
-  "http://localhost:8080/api/v1/links?page=0&size=20"
-
-curl -H "Authorization: Bearer $API_KEY" \
-  http://localhost:8080/api/v1/links/launch-2026
-
-curl -H "Authorization: Bearer $API_KEY" \
-  "http://localhost:8080/api/v1/links/launch-2026/stats?from=2026-01-01&to=2026-01-31"
-
-curl -i http://localhost:8080/launch-2026
-
-curl -i -X DELETE \
-  -H "Authorization: Bearer $API_KEY" \
-  http://localhost:8080/api/v1/links/launch-2026
-```
+<p><img src="assets/readme-inspect-links.svg" alt="Bash code card listing links, reading link metadata and statistics, testing a redirect, and deactivating a link." width="100%"></p>
 
 Successful redirects use `302 Found`, set `Location`, and return `Cache-Control: no-store`.
 
-## Quick start
+## 05· Quick start
 
 ### Requirements
 
@@ -191,13 +168,11 @@ Successful redirects use `302 Found`, set `Location`, and return `Cache-Control:
 
 This repository does not include a Maven wrapper.
 
-### Start the complete stack
+### Launch the full stack
 
 From the repository root:
 
-```bash
-docker compose -f deployments/docker-compose.yml up --build
-```
+<p><img src="assets/readme-compose-up.svg" alt="Bash code card starting the complete Docker Compose stack." width="100%"></p>
 
 | Service | Address | Local default |
 |---|---|---|
@@ -212,44 +187,30 @@ docker compose -f deployments/docker-compose.yml up --build
 
 Stop containers without deleting named volumes:
 
-```bash
-docker compose -f deployments/docker-compose.yml down
-```
+<p><img src="assets/readme-compose-down.svg" alt="Bash code card stopping Compose containers without deleting volumes." width="100%"></p>
 
 `down -v` deletes PostgreSQL, backup, Prometheus, and Grafana volume data. Do not use it unless that data can be discarded.
 
 > [!WARNING]
 > **Keep the management port private.** Actuator health and metrics are served on `MANAGEMENT_PORT` (8081 in Compose by default). Do not expose this port to the public internet.
 
-### Run the application from Maven
+### Run from source with Maven
 
 Start PostgreSQL and Redis only:
 
-```bash
-docker compose -f deployments/docker-compose.yml up -d postgres redis
-```
+<p><img src="assets/readme-start-dependencies.svg" alt="Bash code card starting only the PostgreSQL and Redis dependencies." width="100%"></p>
 
 Bash:
 
-```bash
-export API_KEY='local-development-key'
-export DATABASE_USERNAME='shortener'
-export DATABASE_PASSWORD='local-only-change-before-deployment'
-mvn spring-boot:run
-```
+<p><img src="assets/readme-run-bash.svg" alt="Bash code card setting local development credentials and starting the Spring Boot application with Maven." width="100%"></p>
 
 PowerShell:
 
-```powershell
-$env:API_KEY = "local-development-key"
-$env:DATABASE_USERNAME = "shortener"
-$env:DATABASE_PASSWORD = "local-only-change-before-deployment"
-mvn spring-boot:run
-```
+<p><img src="assets/readme-run-powershell.svg" alt="PowerShell code card setting local development credentials and starting the Spring Boot application with Maven." width="100%"></p>
 
 The application validates the database schema and applies pending Flyway migrations at startup.
 
-## Configuration
+## 06· Configure your deployment
 
 Compose settings are local-development defaults. The application requires non-empty `API_KEY`, `DATABASE_USERNAME`, and `DATABASE_PASSWORD` values.
 
@@ -288,21 +249,16 @@ Create a local `.env` beside `deployments/docker-compose.yml` or export variable
 
 Example:
 
-```bash
-export API_KEY='replace-with-a-random-secret'
-export DATABASE_PASSWORD='replace-with-a-strong-password'
-export GRAFANA_ADMIN_PASSWORD='replace-with-a-strong-password'
-docker compose -f deployments/docker-compose.yml up --build
-```
+<p><img src="assets/readme-compose-env.svg" alt="Bash code card setting replacement local secrets and launching Docker Compose." width="100%"></p>
 
-### Production profile
+### Production profile safeguards
 
 For deployments outside trusted local development, activate the production profile and provide `REDIS_PASSWORD` through your secret manager. The profile fails configuration resolution if the password is missing, fails closed when Redis cannot enforce a limit, and exposes only health and Prometheus Actuator endpoints on the management port.
 
 > [!CAUTION]
 > <ins>Keep `MANAGEMENT_PORT` on a private monitoring/control-plane network.</ins> It has no endpoint authentication; do not route it from the public internet. See [production operations guidance](docs/operations.md#production-profile-and-management-access) before deployment.
 
-## Authentication and key scopes
+## 07· Authentication and API key scopes
 
 - `links:read`: list links, read metadata, and view/export statistics.
 - `links:write`: create, deactivate, purge, and reactivate links.
@@ -315,16 +271,11 @@ For deployments outside trusted local development, activate the production profi
 
 Create an owner with the bootstrap key:
 
-```bash
-curl -X POST http://localhost:8080/api/v1/users \
-  -H "Authorization: Bearer $API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"team-a","scopes":["links:read","links:write","keys:manage"]}'
-```
+<p><img src="assets/readme-create-owner.svg" alt="Bash code card creating team-a with links:read, links:write, and keys:manage scopes using the bootstrap key." width="100%"></p>
 
 Save the returned `apiKey` immediately.
 
-## Redis behavior
+## 08· Rate limits and Redis
 
 | Algorithm | Redis structure | Tradeoff |
 |---|---|---|
@@ -333,41 +284,34 @@ Save the returned `apiKey` immediately.
 
 The algorithms use incompatible Redis data types. Switching an existing Redis database while limiter state is present can produce `WRONGTYPE` errors. Use a fresh Redis database or deliberately remove only limiter keys before switching.
 
-By default, Redis outage returns `503 Service Unavailable` because rate limits cannot be enforced. Set `RATE_LIMIT_FAIL_OPEN=true` to continue request handling and report remaining quota as `unavailable`.
+By default, a Redis outage returns `503 Service Unavailable` because rate limits cannot be enforced. Set `RATE_LIMIT_FAIL_OPEN=true` to continue request handling and report remaining quota as `unavailable`. A **429 is the limiter's polite “not yet”**; check `Retry-After` before retrying.
 
 Forwarded IP headers are ignored unless the socket peer matches `RATE_LIMIT_TRUSTED_PROXIES`. Configure only controlled proxies that sanitize or append `X-Forwarded-For`.
 
-## Analytics and data retention
+## 09· Analytics and data retention
 
 - `short_links` stores alias, destination, owner, timestamps, active state, abuse state, lifetime count, and last-click time.
 - `link_clicks` stores timestamped click events.
-- The scheduled retention job removes events older than `ANALYTICS_RETENTION_DAYS`; lifetime counters remain.
+- The scheduled retention job removes events older than `ANALYTICS_RETENTION_DAYS`; lifetime counters remain. Detailed click events follow the configured retention; the lifetime tally stays.
 - Soft-deactivation does not ~~delete~~ a link. An explicit data purge clears click history and idempotency records while keeping the alias and destination.
 - Stats ranges are limited to 366 UTC days.
 - CSV export contains only daily click counts.
 - Explicit link-data purge resets lifetime analytics and removes associated click events and idempotency records.
-- Abuse reports and API-key audit events have no automatic retention job.
+- `ABUSE_REPORT_RETENTION_DAYS` and `API_KEY_AUDIT_RETENTION_DAYS` independently control scheduled cleanup of resolved reports and API-key audit events. A value of `0` disables cleanup; pending abuse reports are never deleted by this job.
 
-## Abuse reports
+## 10· Abuse reporting and moderation
 
 Report a destination publicly:
 
-```bash
-curl -X POST http://localhost:8080/abuse/reports \
-  -H "Content-Type: application/json" \
-  -d '{"alias":"launch-2026","reason":"The destination is a phishing page"}'
-```
+<p><img src="assets/readme-abuse-report.svg" alt="Bash code card submitting a public abuse report for launch-2026 for administrator review." width="100%"></p>
 
-Reporting stores a pending report for administrator review and does not change the link's active state. Reporter IP and contact details are not collected.
+Reporting stores a pending report for administrator review; it is a request for review, **not an instant banhammer**. The link stays active until an administrator acts. Reporter IP and contact details are not collected.
 
 The bootstrap administrator can list reports at `GET /api/v1/admin/abuse-reports`, disable a reported link at `POST /api/v1/admin/abuse-reports/{reportId}/disable`, dismiss a report at `POST /api/v1/admin/abuse-reports/{reportId}/dismiss`, or reactivate an abuse-disabled link at `POST /api/v1/admin/abuse-reports/{reportId}/reactivate`. Each decision resolves pending reports for that alias with its resolution and administrator key ID recorded. An owner key with `links:write` can reactivate its own abuse-disabled link at `POST /api/v1/links/{alias}/reactivate`.
 
-## Testing
+## 11· Tests and load checks
 
-```bash
-mvn test
-mvn verify
-```
+<p><img src="assets/readme-maven-tests.svg" alt="Bash code card running the Maven test and verification lifecycle." width="100%"></p>
 
 - Unit tests cover validation, proxy resolution, limiter failure behavior, cache invalidation, key lifecycle, and retention.
 - `LinkApiIntegrationTest` uses Testcontainers for PostgreSQL and Redis.
@@ -376,14 +320,11 @@ mvn verify
 
 Optional k6 load test:
 
-```bash
-k6 run -e BASE_URL=http://localhost:8080 \
-  -e API_KEY=local-development-key tests/load/k6.js
-```
+<p><img src="assets/readme-k6-load-test.svg" alt="Bash code card running the optional k6 load test against the local API." width="100%"></p>
 
 The load script must respect the configured management and key limits.
 
-## Observability
+## 12· Metrics and observability
 
 | Signal | Endpoint or location |
 |---|---|
@@ -397,7 +338,7 @@ The load script must respect the configured management and key limits.
 
 The Grafana dashboard includes HTTP request and latency views, redirect latency, 429s, JVM heap, database connections, and PostgreSQL/Redis failure counters. Metric labels use route templates, status codes, and fixed operation names; aliases, keys, URLs, and client IPs are not used as labels.
 
-## Security and deployment
+## 13· Deploy safely
 
 - Replace the bootstrap API key, database password, Grafana password, and Redis setup before remote use.
 - Compose publishes ports on `127.0.0.1` by default.
@@ -408,7 +349,7 @@ The Grafana dashboard includes HTTP request and latency views, redirect latency,
 - PostgreSQL, Redis, Prometheus, and Grafana volumes are not external backup systems; copy backups off-host for real recovery.
 - This repository is a local/personal-project deployment, not a hardened production service.
 
-## Troubleshooting
+## 14· Troubleshooting
 
 | Symptom | Check |
 |---|---|
@@ -423,7 +364,7 @@ The Grafana dashboard includes HTTP request and latency views, redirect latency,
 | Port conflict | Stop the conflicting process or change the loopback host mapping |
 | `mvn` unavailable | Install Maven or provide it separately; no wrapper is included |
 
-## Repository layout
+## 15· Repository map
 
 | Path | Purpose |
 |---|---|
@@ -439,7 +380,7 @@ The Grafana dashboard includes HTTP request and latency views, redirect latency,
 | `assets/` | README diagrams |
 | `docs/` | API, architecture, development, and operations notes |
 
-## Documentation
+## 16· Further documentation
 
 - [API contract](docs/api.md)
 - [Architecture notes](docs/architecture.md)
