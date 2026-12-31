@@ -166,7 +166,7 @@ docker compose -f deployments/docker-compose.yml up --build
 |---|---|---|
 | API | `http://localhost:8080` | API key `local-only-api-key-change-before-deployment` |
 | Swagger UI | `http://localhost:8080/swagger-ui.html` | Service documentation |
-| Prometheus metrics | `http://localhost:8080/actuator/prometheus` | No API key |
+| Prometheus metrics | `http://localhost:8081/actuator/prometheus` | No API key |
 | Health probes | `/actuator/health/liveness`, `/actuator/health/readiness` | No API key |
 | Prometheus | `http://localhost:9090` | No local authentication |
 | Grafana | `http://localhost:3000` | `admin` / local-only password |

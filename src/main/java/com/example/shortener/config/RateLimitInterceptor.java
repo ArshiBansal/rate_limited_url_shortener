@@ -107,7 +107,10 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
-        String scope = request.getRequestURI().startsWith("/api/v1/") ? "management" : "redirect";
+        String requestUri = request.getRequestURI();
+        String scope = requestUri.startsWith("/api/v1/") || requestUri.equals("/abuse/reports")
+                ? "management"
+                : "redirect";
         int limit = scope.equals("management") ? managementLimit : redirectLimit;
         String client = clientIpResolver.resolve(request);
         try {

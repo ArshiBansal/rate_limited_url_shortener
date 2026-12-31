@@ -27,7 +27,7 @@ public class ApiKeyInterceptor implements HandlerInterceptor {
     private final ShortenerMetrics metrics;
 
     public ApiKeyInterceptor(
-            @Value("${app.api-key}") String expectedKey,
+            @Value("${app.api-key.value}") String expectedKey,
             ApiKeyRepository apiKeys,
             RateLimitInterceptor rateLimiter,
             ShortenerMetrics metrics) {

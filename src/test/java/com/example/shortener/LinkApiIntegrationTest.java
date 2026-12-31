@@ -52,7 +52,7 @@ class LinkApiIntegrationTest {
         properties.add("spring.datasource.password", postgres::getPassword);
         properties.add("spring.data.redis.host", redis::getHost);
         properties.add("spring.data.redis.port", redis::getFirstMappedPort);
-        properties.add("app.api-key", () -> API_KEY);
+        properties.add("app.api-key.value", () -> API_KEY);
         properties.add("app.rate-limit.max-requests", () -> "100");
     }
 

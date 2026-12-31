@@ -25,12 +25,12 @@ All published service ports bind to `127.0.0.1` by default. The `APP_BIND_ADDRES
 
 ## Health and metrics
 
-- Liveness: `http://localhost:8080/actuator/health/liveness`
-- Readiness: `http://localhost:8080/actuator/health/readiness`
-- Prometheus scrape endpoint: `http://localhost:8080/actuator/prometheus`
+- Liveness: `http://localhost:8081/actuator/health/liveness`
+- Readiness: `http://localhost:8081/actuator/health/readiness`
+- Prometheus scrape endpoint: `http://localhost:8081/actuator/prometheus`
 - Prometheus targets: `http://localhost:9090/targets`
 - Grafana dashboard: `http://localhost:3000`
-- Combined component status: `http://localhost:8080/actuator/health` (details remain hidden)
+- Combined component status: `http://localhost:8081/actuator/health` (details remain hidden)
 
 The dashboard is provisioned from `deployments/observability/grafana`. It charts request rate and p95 latency, redirect p95 latency, 429 rate, JVM heap, active database connections, and PostgreSQL/Redis failure counters. HTTP metrics use route templates and status codes; Redis failure metrics use a fixed `operation` set (`cache_read`, `cache_write`, `cache_invalidation`, `rate_limit`). Aliases, API keys, URLs, and client IPs are never metric labels. The health endpoints are excluded from the request limiter; management API routes, redirects, and public abuse reports are limited.
 

@@ -52,6 +52,7 @@ class RateLimitInterceptorTest {
         MockHttpServletResponse managementResponse = new MockHttpServletResponse();
         assertTrue(interceptor.preHandle(management, managementResponse, null));
         assertEquals("10", managementResponse.getHeader("X-RateLimit-Limit"));
+        assertEquals("management", managementResponse.getHeader("X-RateLimit-Scope"));
 
         management.setAttribute(ApiKeyPrincipal.REQUEST_ATTRIBUTE, new ApiKeyPrincipal("owner", "key-id", false));
         assertTrue(interceptor.checkApiKey(management, managementResponse));
@@ -61,6 +62,12 @@ class RateLimitInterceptorTest {
         MockHttpServletResponse redirectResponse = new MockHttpServletResponse();
         assertTrue(interceptor.preHandle(request("/short-alias"), redirectResponse, null));
         assertEquals("100", redirectResponse.getHeader("X-RateLimit-Limit"));
+        assertEquals("redirect", redirectResponse.getHeader("X-RateLimit-Scope"));
+
+        MockHttpServletResponse abuseReportResponse = new MockHttpServletResponse();
+        assertTrue(interceptor.preHandle(request("/abuse/reports"), abuseReportResponse, null));
+        assertEquals("10", abuseReportResponse.getHeader("X-RateLimit-Limit"));
+        assertEquals("management", abuseReportResponse.getHeader("X-RateLimit-Scope"));
     }
 
     private StringRedisTemplate unavailableRedis() {
